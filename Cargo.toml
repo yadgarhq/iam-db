@@ -165,7 +165,7 @@ tokio-stream = { version = "0.1", features = ["net"] }
 # already in this tree via `metrics-exporter-prometheus`, so neither adds
 # anything to the build. The same pair `gateway` uses for its own bespoke
 # counters' tests.
-metrics-util = { version = "0.20", default-features = false, features = [
+metrics-util = { version = "0.21", default-features = false, features = [
   "debugging",
 ] }
 # `tests/chart_request_deadline.rs` reads `chart/values.schema.json`'s own
