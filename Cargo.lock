@@ -2077,7 +2077,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -2761,7 +2761,7 @@ dependencies = [
 [[package]]
 name = "yadgar-dial"
 version = "0.1.0"
-source = "git+https://github.com/yadgarhq/dial.git?tag=v0.2.38#e86ad604454b712eed36ffe52bdeafe7a1e8e67b"
+source = "git+https://github.com/yadgarhq/dial.git?tag=v0.2.39#7b653bef3d8154abea443452e26a82eeea34863e"
 dependencies = [
  "metrics",
  "rustls",
@@ -2820,7 +2820,7 @@ dependencies = [
 [[package]]
 name = "yadgar-store"
 version = "0.1.0"
-source = "git+https://github.com/yadgarhq/store.git?tag=v0.8.9#eadb5943d58122034090bf6b0c8a6d365119f919"
+source = "git+https://github.com/yadgarhq/store.git?tag=v0.8.10#912cc80c6af51ea11ad1e20ce4621dc65579b8ad"
 dependencies = [
  "sha2",
  "sqlx",
