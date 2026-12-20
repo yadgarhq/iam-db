@@ -62,7 +62,7 @@ yadgar-telemetry = { git = "https://github.com/yadgarhq/telemetry.git", tag = "v
 # `gateway`'s `CACHE` and `DEGRADED` counters give for depending on it
 # directly. Already in this tree via yadgar-telemetry, so it adds nothing to
 # the build.
-metrics = "0.24"
+metrics = "0.25"
 # WHICH SIGNALS END THIS PROCESS, decided once for the estate rather than once
 # per repository (ADR-0526's pin, D19's rule). `shutdown` stood in five copies
 # before this crate existed and was wrong in every one of them for the same
