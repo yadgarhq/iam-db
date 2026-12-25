@@ -2820,7 +2820,7 @@ dependencies = [
 [[package]]
 name = "yadgar-store"
 version = "0.1.0"
-source = "git+https://github.com/yadgarhq/store.git?tag=v0.8.12#26a5ff5d15d66a68a67808abb28257e17e3fbc63"
+source = "git+https://github.com/yadgarhq/store.git?tag=v0.8.13#26b514423990689853ac3a13cd4ffd33a19c8a3b"
 dependencies = [
  "sha2",
  "sqlx",
