@@ -115,6 +115,7 @@ pub use enrolment::{BOOTSTRAP_REENROLMENT, DEMAND_INSERT};
 mod identity;
 pub use identity::BOOTSTRAP_CREATE_REFUSED;
 mod key_identity;
+mod outbox;
 mod password;
 mod policy;
 mod seam;

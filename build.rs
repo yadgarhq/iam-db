@@ -35,7 +35,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     tonic_prost_build::configure()
         .build_server(true)
         .build_client(false)
-        // ALL THREE files: prost generates only for the files it is given, and
+        // EVERY file: prost generates only for the files it is given, and
         // iamdb.proto merely IMPORTING a file does not produce a module for it.
         //
         // telemetry.proto joined the list at contract v1.6.0, and not because
@@ -52,6 +52,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "proto/yadgar/common/v1/common.proto",
                 "proto/yadgar/telemetry/v1/telemetry.proto",
                 "proto/yadgar/iamdb/v1/iamdb.proto",
+                // From contract v10.1.0: iamdb.proto embeds `AuthKind` and
+                // `AuthEvent` from the audit package (the auth outbox, D94).
+                "proto/yadgar/audit/v1/audit.proto",
             ],
             &includes[..],
         )?;

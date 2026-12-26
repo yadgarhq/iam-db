@@ -50,6 +50,14 @@ pub mod pb {
                 tonic::include_proto!("yadgar.telemetry.v1");
             }
         }
+        /// The auth-event types the outbox stores and hands back (D94,
+        /// ADR-1697). `iamdb.proto` imports them; nothing here serves
+        /// `AuditDbService`.
+        pub mod audit {
+            pub mod v1 {
+                tonic::include_proto!("yadgar.audit.v1");
+            }
+        }
         pub mod iamdb {
             pub mod v1 {
                 tonic::include_proto!("yadgar.iamdb.v1");

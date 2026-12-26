@@ -71,6 +71,11 @@ impl IamDb {
         // account nobody expects to act again; the constraint proves existence
         // and never liveness, which is this handler's own argument above.
         let id = format!("yadgar:credential:{}", uuid::Uuid::now_v7());
+        // AU7: a bad auth event writes neither a credential nor an outbox row.
+        let draft = match outbox::success_draft(&r) {
+            Ok(draft) => draft,
+            Err(refusal) => return Err(outbox::refuse(call, refusal)),
+        };
 
         // ADR-0534's RECORDING HALF, AFTER the id on `CreateUser`'s argument:
         // minting it cannot fail, and the credential id is what joins this
@@ -98,8 +103,10 @@ impl IamDb {
         if let Some(epoch) = expected {
             insert = insert.bind(epoch);
         }
+        // ONE TRANSACTION with the success row (D25), at the default level.
         let mut conn = self.acquire(deadline).await?;
-        let done = insert.execute(&mut *conn).await.map_err(db)?;
+        let mut tx = conn.begin(Isolation::Default).await?;
+        let done = insert.execute(&mut *tx).await.map_err(db)?;
 
         // Zero MATCHED rows is no live person, and `live_user` is here only to
         // say so as NOT_FOUND. `SetPassword` carries the full argument.
@@ -120,13 +127,14 @@ impl IamDb {
         // race fix. `CreateEnrolment` and `AddTeamMember` carry the same branch
         // and point here.
         if done.rows_affected() == 0 {
-            live_user(&mut *conn, &r.user_id).await?;
+            live_user(&mut *tx, &r.user_id).await?;
 
             // A live person and no row: the epoch moved. TERMINAL — see [`stale`].
             if expected.is_some() {
                 return Err(stale(call));
             }
         }
+        outbox::commit_mint(tx, draft.as_ref(), &r.user_id).await?;
 
         call.finish(Outcome {
             status: "OK",

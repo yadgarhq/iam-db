@@ -17,6 +17,8 @@
 
 use yadgar_store::migrate::{Migration, MigrationError, MigrationSet};
 
+/// Migration 22, the authentication outbox (D94, ADR-1697).
+mod outbox;
 /// Migrations 8 to 13, which create what is DECIDED about an identity rather
 /// than what one is made of. A child module rather than a second public one:
 /// `migrations` below is the only caller either half has.
@@ -50,6 +52,7 @@ pub fn migrations() -> Result<MigrationSet, MigrationError> {
         team::team_member_pending(),
         team::team_sync_lock(),
         team::seed_team_sync_lock(),
+        outbox::auth_outbox(),
     ])
 }
 
