@@ -422,4 +422,55 @@ impl IamDb {
         call.fail(label(&refusal));
         Err(refusal)
     }
+
+    /// `record_auth_failure` as the named `caller`, through the gate in `caller::admitted`.
+    pub async fn record_auth_failure_as(
+        &self,
+        caller: Option<&str>,
+        req: Request<RecordAuthFailureRequest>,
+    ) -> Result<Response<RecordAuthFailureResponse>, Status> {
+        let call = Call::start(
+            SERVICE,
+            "RecordAuthFailure",
+            Kind::Write,
+            tel(request_id_of(&req), ""),
+        );
+        let call = admitted(caller, call)?;
+        let deadline = Deadline::of(&req);
+        conn::store_work(self.record_failure(req.into_inner(), deadline, call)).await
+    }
+
+    /// `claim_auth_events` as the named `caller`, through the gate in `caller::admitted`.
+    pub async fn claim_auth_events_as(
+        &self,
+        caller: Option<&str>,
+        req: Request<ClaimAuthEventsRequest>,
+    ) -> Result<Response<ClaimAuthEventsResponse>, Status> {
+        let call = Call::start(
+            SERVICE,
+            "ClaimAuthEvents",
+            Kind::Write,
+            tel(request_id_of(&req), ""),
+        );
+        let call = admitted(caller, call)?;
+        let deadline = Deadline::of(&req);
+        conn::store_work(self.claim(req.into_inner(), deadline, call)).await
+    }
+
+    /// `ack_auth_events` as the named `caller`, through the gate in `caller::admitted`.
+    pub async fn ack_auth_events_as(
+        &self,
+        caller: Option<&str>,
+        req: Request<AckAuthEventsRequest>,
+    ) -> Result<Response<AckAuthEventsResponse>, Status> {
+        let call = Call::start(
+            SERVICE,
+            "AckAuthEvents",
+            Kind::Write,
+            tel(request_id_of(&req), ""),
+        );
+        let call = admitted(caller, call)?;
+        let deadline = Deadline::of(&req);
+        conn::store_work(self.ack(req.into_inner(), deadline, call)).await
+    }
 }

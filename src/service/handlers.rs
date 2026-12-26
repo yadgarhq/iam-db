@@ -318,4 +318,35 @@ impl IamDbService for IamDb {
         let caller = caller_common_name(&req);
         self.rotate_key_identity_as(caller.as_deref(), req).await
     }
+
+    /// One FAILURE row of the authentication outbox, in a transaction of its
+    /// own (D94, ADR-1698 AQ5). iam calls it on every refused login or
+    /// enrolment; the row holds no user.
+    async fn record_auth_failure(
+        &self,
+        req: Request<RecordAuthFailureRequest>,
+    ) -> Result<Response<RecordAuthFailureResponse>, Status> {
+        let caller = caller_common_name(&req);
+        self.record_auth_failure_as(caller.as_deref(), req).await
+    }
+
+    /// Lease the oldest outbox rows to iam's relay (ADR-1697, ADR-1698). READ
+    /// COMMITTED, so a claim never blocks an outbox insert.
+    async fn claim_auth_events(
+        &self,
+        req: Request<ClaimAuthEventsRequest>,
+    ) -> Result<Response<ClaimAuthEventsResponse>, Status> {
+        let caller = caller_common_name(&req);
+        self.claim_auth_events_as(caller.as_deref(), req).await
+    }
+
+    /// Delete the rows `audit` stored, if this claim still holds them
+    /// (ADR-1697: a row is deleted only after audit-db commits).
+    async fn ack_auth_events(
+        &self,
+        req: Request<AckAuthEventsRequest>,
+    ) -> Result<Response<AckAuthEventsResponse>, Status> {
+        let caller = caller_common_name(&req);
+        self.ack_auth_events_as(caller.as_deref(), req).await
+    }
 }

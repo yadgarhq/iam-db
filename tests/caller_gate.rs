@@ -198,6 +198,38 @@ async fn every_rpc_as(svc: &IamDb, caller: Option<&str>) -> Vec<Outcome> {
             RotateKeyIdentityRequest
         ),
     ]
+    .into_iter()
+    .chain(outbox_rpcs_as(svc, caller).await)
+    .collect()
+}
+
+/// The three auth-outbox RPCs (proto v10.1.0, proto#134; audit AU7), through
+/// the `_as` seam. A list of their own keeps each list under the cognitive
+/// complexity ceiling.
+async fn outbox_rpcs_as(svc: &IamDb, caller: Option<&str>) -> Vec<Outcome> {
+    macro_rules! call {
+        ($name:literal, $method:ident, $req:ty) => {
+            (
+                $name,
+                svc.$method(caller, Request::new(<$req>::default()))
+                    .await
+                    .map(|_| ()),
+            )
+        };
+    }
+    vec![
+        call!(
+            "RecordAuthFailure",
+            record_auth_failure_as,
+            RecordAuthFailureRequest
+        ),
+        call!(
+            "ClaimAuthEvents",
+            claim_auth_events_as,
+            ClaimAuthEventsRequest
+        ),
+        call!("AckAuthEvents", ack_auth_events_as, AckAuthEventsRequest),
+    ]
 }
 
 /// EVERY RPC through the TRAIT METHOD, with a bare request: no TLS crossed, so
@@ -278,6 +310,33 @@ async fn every_rpc_via_the_trait(svc: &IamDb) -> Vec<Outcome> {
             RotateKeyIdentityRequest
         ),
     ]
+    .into_iter()
+    .chain(outbox_rpcs_via_the_trait(svc).await)
+    .collect()
+}
+
+/// The three auth-outbox RPCs through the trait method (see
+/// [`outbox_rpcs_as`]).
+async fn outbox_rpcs_via_the_trait(svc: &IamDb) -> Vec<Outcome> {
+    macro_rules! call {
+        ($name:literal, $method:ident, $req:ty) => {
+            (
+                $name,
+                svc.$method(Request::new(<$req>::default()))
+                    .await
+                    .map(|_| ()),
+            )
+        };
+    }
+    vec![
+        call!(
+            "RecordAuthFailure",
+            record_auth_failure,
+            RecordAuthFailureRequest
+        ),
+        call!("ClaimAuthEvents", claim_auth_events, ClaimAuthEventsRequest),
+        call!("AckAuthEvents", ack_auth_events, AckAuthEventsRequest),
+    ]
 }
 
 /// Every outcome that is NOT a `PERMISSION_DENIED`, by RPC name.
@@ -313,10 +372,11 @@ fn the_rpc_lists_name_every_rpc_on_the_contract() {
             )
         })
     });
-    // AC1: the vendored v1.29.1 contract has 22 RPCs, and both lists name all 22.
-    assert_eq!(on_the_contract, 22);
-    assert_eq!(as_seam, 22);
-    assert_eq!(via_trait, 22);
+    // The vendored v10.1.0 contract has 25 RPCs (AU7 added the three outbox
+    // verbs), and both lists name all 25.
+    assert_eq!(on_the_contract, 25);
+    assert_eq!(as_seam, 25);
+    assert_eq!(via_trait, 25);
     assert_eq!(as_seam, on_the_contract);
     assert_eq!(via_trait, on_the_contract);
 }

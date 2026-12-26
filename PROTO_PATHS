@@ -2,3 +2,4 @@
 # set — buf closes the import graph itself, so listing yadgar/iamdb/v1 also
 # brings yadgar/common/v1.
 yadgar/iamdb/v1
+yadgar/audit/v1
