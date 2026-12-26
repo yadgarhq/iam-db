@@ -26,7 +26,7 @@ description = "The identity module's -db twin: the only writer of its store, ser
 # this crate's headroom check used to hard-code. `boot::pool_config` below now
 # reads all four from the environment with no fallback, the same shape every
 # other knob here already takes.
-yadgar-store = { git = "https://github.com/yadgarhq/store.git", tag = "v0.8.13" }
+yadgar-store = { git = "https://github.com/yadgarhq/store.git", tag = "v0.9.0" }
 # In tonic 0.14 prost codegen moved out to tonic-prost; there is no "prost"
 # feature on tonic itself.
 #
@@ -98,7 +98,7 @@ metrics = "0.25"
 # in v0.2.23. It reads the common name off the verified client leaf, and the
 # caller gate on every `IamDbService` verb compares that name with
 # `iam-caller`. The step past v0.2.23 adds only a tokio patch bump.
-yadgar-lifecycle = { git = "https://github.com/yadgarhq/lifecycle.git", tag = "v0.5.0", features = [
+yadgar-lifecycle = { git = "https://github.com/yadgarhq/lifecycle.git", tag = "v0.5.2", features = [
   "serve-tls",
 ] }
 # A NORMAL DEPENDENCY NOW, no longer dev-only (ADR-1019, yaadgaar #337).
@@ -117,7 +117,7 @@ yadgar-lifecycle = { git = "https://github.com/yadgarhq/lifecycle.git", tag = "v
 # back from the same crate.
 #
 # v0.2.25 is the first tag with `Deadline`.
-yadgar-dial = { git = "https://github.com/yadgarhq/dial.git", tag = "v0.3.0" }
+yadgar-dial = { git = "https://github.com/yadgarhq/dial.git", tag = "v0.3.1" }
 sqlx = { version = "0.9", default-features = false, features = [
   "runtime-tokio",
   "tls-rustls-ring",
