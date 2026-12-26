@@ -63,8 +63,17 @@ pub const BOOT_DEADLINE: Duration = Duration::from_secs(30);
 
 /// The script `unshare` runs. Paths arrive as positional arguments — `$1` the
 /// per-test root, `$2` the binary — rather than interpolated into the text.
+///
+/// The overlay's upper and work directories live on a tmpfs mounted INSIDE the
+/// namespace, over `$1/upper`. On disk, tearing the namespace down unmounts
+/// the overlay and syncs its upper filesystem, and the process cannot be
+/// reaped until that finishes: 1 s to 15 s under dirty-page load, against
+/// milliseconds on tmpfs (yaadgar 1162). `-o volatile` is not needed: a tmpfs
+/// can be mounted in a user namespace, and it has nothing to sync.
 const SCRIPT: &str = r#"set -e
-mount -t overlay overlay -o "lowerdir=/etc,upperdir=$1/upper,workdir=$1/work" /etc
+mount -t tmpfs tmpfs "$1/upper"
+mkdir "$1/upper/u" "$1/upper/w"
+mount -t overlay overlay -o "lowerdir=/etc,upperdir=$1/upper/u,workdir=$1/upper/w" /etc
 mkdir -p /etc/yadgar/config/shared
 mount --bind "$1/shared" /etc/yadgar/config/shared
 exec "$2""#;
@@ -372,6 +381,15 @@ impl Booted {
 
     /// Fail the test: kill the child, then panic with everything it printed.
     pub fn fail(&mut self, why: &str) -> ! {
+        // Read the child's state BEFORE the kill: a process still running at a
+        // deadline is either stuck in teardown (state D) or doing real work.
+        let stat = std::fs::read_to_string(format!("/proc/{}/stat", self.child.id()))
+            .unwrap_or_else(|e| format!("unreadable: {e}"));
+        let why = format!(
+            "{why}\n--- /proc/{}/stat ---\n{}",
+            self.child.id(),
+            stat.trim_end()
+        );
         let _ = self.child.kill();
         let _ = self.child.wait();
         self.drain_lines();
