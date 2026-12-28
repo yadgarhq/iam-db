@@ -992,10 +992,20 @@ fn iamdb_rpcs() -> Vec<String> {
             l.split('(').next().unwrap().trim().to_string()
         })
         .collect();
-    // 20 when this was written. A parse that lost the block finds fewer, and a
-    // loop over nothing asserts nothing.
+    // The count the whole contract file declares, not the service block alone,
+    // so a parse that stops early (a column-0 `}` inside the block) cannot lose
+    // RPCs unseen. The contract has one service, so the two counts agree.
+    let declared = IAMDB_PROTO
+        .lines()
+        .filter(|l| l.trim().starts_with("rpc "))
+        .count();
+    assert_eq!(
+        rpcs.len(),
+        declared,
+        "the RPC list read from the contract lost or gained RPCs: {rpcs:?}"
+    );
     assert!(
-        rpcs.len() >= 20 && rpcs.iter().any(|r| r == "GetKeyIdentity"),
+        rpcs.iter().any(|r| r == "GetKeyIdentity"),
         "the RPC list read from the contract looks wrong: {rpcs:?}"
     );
     rpcs
