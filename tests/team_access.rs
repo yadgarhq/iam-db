@@ -204,7 +204,9 @@ fn sorted(mut v: Vec<String>) -> Vec<String> {
 // ---------------------------------------------------------------------------
 // A local recorder and a thread-local log, around a current-thread runtime.
 // The same two rigs `tests/contract.rs` uses, for the same reasons: a global
-// recorder or subscriber would race every other test in this binary.
+// recorder or subscriber would race every other test in this binary. The one
+// process-wide dispatcher `observed` installs is a sink: it only keeps interest
+// asked of every dispatcher, and receives nothing anyone reads.
 // ---------------------------------------------------------------------------
 
 #[derive(Clone)]
@@ -235,6 +237,19 @@ struct Observed {
 }
 
 fn observed<T>(body: impl FnOnce(&tokio::runtime::Runtime) -> T) -> (T, Observed) {
+    // A SECOND, PROCESS-WIDE DISPATCHER, kept alive so `tracing-core` never has
+    // exactly one. With one it asks only the thread that first hits a callsite,
+    // and a test thread with no capture caches "never" for a callsite another
+    // test's live capture needs (yaadgar 1316; the same fix as iam-db#233).
+    // Registered BEFORE the scoped one, so any live capture implies it.
+    static BASELINE: std::sync::Once = std::sync::Once::new();
+    BASELINE.call_once(|| {
+        let _ = tracing::subscriber::set_global_default(
+            tracing_subscriber::fmt()
+                .with_writer(std::io::sink)
+                .finish(),
+        );
+    });
     let recorder = DebuggingRecorder::new();
     let snapshotter = recorder.snapshotter();
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -262,6 +277,33 @@ fn observed<T>(body: impl FnOnce(&tokio::runtime::Runtime) -> T) -> (T, Observed
     }
     let log = String::from_utf8(buf.lock().expect("buffer").clone()).expect("utf-8");
     (out, Observed { counters, log })
+}
+
+/// An event whose callsite a thread with NO subscriber registers first, while
+/// the capturing thread's subscriber is the only one alive.
+fn probe_event() {
+    tracing::info!("a probe whose callsite a bare thread registers first");
+}
+
+#[test]
+fn observed_sees_an_event_whose_callsite_a_bare_thread_registers_first() {
+    // THE FLAKE THIS PINS (yaadgar 1316; the same as iam-db#233). `tracing-core`
+    // caches a callsite's interest at its FIRST hit, and with exactly one
+    // dispatcher alive it asks only the hitting thread's own default. A test
+    // thread that hits a service callsite with no capture installed then caches
+    // "never" for the process, and the capture of another test thread sees no
+    // line. Deterministic, no sleep: the spawned thread is joined first. It
+    // fails only when no other capture is live; `--exact` runs it alone.
+    let ((), seen) = observed(|_rt| {
+        std::thread::spawn(probe_event).join().expect("bare thread");
+        probe_event();
+    });
+    assert_eq!(
+        seen.log.matches("a probe whose callsite").count(),
+        1,
+        "the capture must see the event: {:?}",
+        seen.log
+    );
 }
 
 const DEMAND_REFUSED: &str = "yadgar_iamdb_enrolment_demand_refused_total";
