@@ -4326,12 +4326,56 @@ fn capturing() -> (
     tracing::subscriber::DefaultGuard,
     std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
 ) {
+    // A SECOND, PROCESS-WIDE DISPATCHER, kept alive so `tracing-core` never has
+    // exactly one. With one it asks only the thread that first hits a callsite,
+    // and a test thread with no capture caches "never" for a callsite another
+    // test's live capture needs: the flake in yaadgar 610 ("one actor record").
+    // Registered BEFORE the scoped one, so any live capture implies it. Losing
+    // the race to a global someone else set is as good: it is registered too.
+    static BASELINE: std::sync::Once = std::sync::Once::new();
+    BASELINE.call_once(|| {
+        let _ = tracing::subscriber::set_global_default(
+            tracing_subscriber::fmt()
+                .with_writer(std::io::sink)
+                .finish(),
+        );
+    });
     let buf = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let subscriber = tracing_subscriber::fmt()
         .with_ansi(false)
         .with_writer(Capture(buf.clone()))
         .finish();
     (tracing::subscriber::set_default(subscriber), buf)
+}
+
+/// An event whose callsite a thread with NO subscriber registers first, while
+/// the capturing thread's subscriber is the only one alive.
+fn probe_event() {
+    tracing::info!("a probe whose callsite a bare thread registers first");
+}
+
+#[test]
+fn capturing_sees_an_event_whose_callsite_a_bare_thread_registers_first() {
+    // THE FLAKE THIS PINS (yaadgar 610, "one actor record"). `tracing-core`
+    // caches a callsite's interest at its FIRST hit, and with exactly one
+    // dispatcher alive it asks only the hitting thread's own default. A test
+    // thread that hits `record_actor` with no capture installed then caches
+    // "never" for the process, and a capture another test thread has live at that
+    // moment sees no line at all. `capturing` keeps a second, process-wide
+    // dispatcher alive so the interest is always asked of every dispatcher.
+    //
+    // Deterministic, no sleep: the spawned thread is joined before the capturing
+    // thread emits. It fails only when this test runs with no other capture live
+    // (a live second dispatcher would mask it); `--exact` runs it alone.
+    let (_guard, buf) = capturing();
+    std::thread::spawn(probe_event).join().expect("bare thread");
+    probe_event();
+    let log = rendered(&buf);
+    assert_eq!(
+        log.matches("a probe whose callsite").count(),
+        1,
+        "the capture must see the event: {log:?}"
+    );
 }
 
 fn rendered(buf: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>) -> String {
