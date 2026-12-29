@@ -128,6 +128,21 @@ pub fn serve_failure(addr: std::net::SocketAddr, e: &(dyn std::error::Error + 's
     )
 }
 
+/// Bind the gRPC listener, BEFORE `main` logs "iam-db listening", so the line is
+/// true when a reader sees it: a client (or a test) that connects the moment it
+/// reads the line must not be refused (yaadgaar #1389, the race write#14
+/// fixed). The server task only ACCEPTS on this listener. A bind failure (the
+/// address held by another process) refuses with [`serve_failure`]'s sentence.
+///
+/// # Errors
+///
+/// The bind failed; the sentence names `LISTEN=<addr>` and the OS reason.
+pub async fn bind(addr: std::net::SocketAddr) -> Result<tokio::net::TcpListener, String> {
+    tokio::net::TcpListener::bind(addr)
+        .await
+        .map_err(|e| serve_failure(addr, &e))
+}
+
 /// A listener refusal as the sentence an operator reads, its whole `source`
 /// chain included.
 ///

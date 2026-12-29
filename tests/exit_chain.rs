@@ -50,7 +50,7 @@ mod support;
 use std::os::unix::process::ExitStatusExt;
 
 use std::net::TcpListener;
-use support::{describe, Booted, MARGIN, POLL, SPLAY_MAX};
+use support::{describe, Booted, BOOT_DEADLINE, MARGIN, POLL, SPLAY_MAX};
 use yadgar_lifecycle::DRAIN_BUDGET;
 
 /// Case (i): kubelet's SIGTERM ends the process with 0.
@@ -151,10 +151,10 @@ fn a_bind_failure_exits_non_zero_on_its_own_naming_the_listen_address() {
         .to_string();
 
     let mut iam_db = Booted::start_with(&[("LISTEN", listen.clone())]);
-    // Logged before the server task is spawned, so it fires whether or not the
-    // bind that follows succeeds.
-    iam_db.wait_until_listening();
-    let status = iam_db.wait_for_exit("on its own after the bind failed", MARGIN);
+    // The listener is bound BEFORE "iam-db listening" is logged (see
+    // `serve_until_drained`), so a failed bind exits without ever logging it.
+    // The exit wait therefore spans the probe and the migration as well.
+    let status = iam_db.wait_for_exit("on its own after the bind failed", BOOT_DEADLINE);
     drop(holder);
 
     assert_eq!(status.signal(), None, "{}", describe(Some(status)));
@@ -177,4 +177,36 @@ fn a_bind_failure_exits_non_zero_on_its_own_naming_the_listen_address() {
         line.contains("Address already in use"),
         "the refusal must carry the OS reason, not just tonic's `transport error`: {line}"
     );
+    assert!(
+        !seen.contains("\"iam-db listening\""),
+        "a failed bind must not log that the server is listening: {seen}"
+    );
+}
+
+/// THE LINE MEANS THE PORT IS BOUND (yaadgaar #1389, the race write#14 fixed).
+/// `iam-db listening` used to be logged before the server task was spawned, so
+/// a client that connected the moment it read the line could get
+/// `ConnectionRefused`. The race is narrow, so one boot proves little: boot
+/// repeatedly and connect with NO retry each time.
+#[test]
+fn the_listening_line_is_never_logged_before_the_port_accepts_a_connection() {
+    for round in 0..25 {
+        let listen = {
+            let probe = TcpListener::bind("127.0.0.1:0").expect("a free port");
+            probe
+                .local_addr()
+                .expect("a bound port has an address")
+                .to_string()
+        };
+        let mut iam_db = Booted::start_with(&[("LISTEN", listen.clone())]);
+        iam_db.wait_until_listening();
+        // CLOSED BEFORE SIGTERM: an open connection holds the drain for its
+        // whole budget, and 25 rounds of that is minutes.
+        let connected = std::net::TcpStream::connect(&listen).map(drop);
+        iam_db.terminate();
+        iam_db.wait_for_exit("after SIGTERM", DRAIN_BUDGET + MARGIN);
+        connected.unwrap_or_else(|e| {
+            panic!("round {round}: the line was logged but {listen} refused: {e}")
+        });
+    }
 }
