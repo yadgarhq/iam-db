@@ -130,7 +130,10 @@ sqlx = { version = "0.9", default-features = false, features = [
 # is a manifest line claiming this crate handles signals itself.
 # `time` for `service::conn`'s deadline-bounded acquire (ADR-1019). Already
 # compiled in through yadgar-dial and sqlx, so the built tree is unchanged.
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "time"] }
+# `TcpListenerStream`: the listener is bound BEFORE the "iam-db listening" line
+# (src/main.rs) and handed to the server. Already in the lock file by way of tonic.
+tokio-stream = { version = "0.1", features = ["net"] }
 thiserror = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
@@ -155,10 +158,6 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time",
 # the repository is a secret in the repository, and it expires on a date nobody
 # is watching.
 rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"] }
-# Wraps a `TcpListener` the rig owns into the stream `serve_with_incoming` takes,
-# which is how the same builder the binary uses gets served on a port the test
-# chose. Dev-only, so the shipped tree is unchanged.
-tokio-stream = { version = "0.1", features = ["net"] }
 # A recorder to assert AGAINST, for the idempotency-sensor test. `metrics` is
 # the facade `yadgar-telemetry` already publishes through and `metrics-util`
 # ships the debugging recorder that can be snapshotted in-process; both are
