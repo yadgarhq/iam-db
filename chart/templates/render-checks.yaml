@@ -471,6 +471,8 @@ true, so a bad skew in a spread that is off changes nothing and is not refused.
 `database.instance.replicas` is refused below 1 (yaadgaar 645): `replicas: 0` renders a MariaDB
 with no pods. The floor is 1 and not 3, because `values.yaml` and the MariaDB plan keep one
 replica and name no Galera minimum.
+`database.instance.replicas` is also refused above 1 (yaadgaar 650, ADR-1156): more than one
+replica means Galera, which is not designed. A later Galera design lifts the ceiling.
 */}}
 {{- $checks := dict
       "database.port" .Values.database.port
@@ -530,6 +532,9 @@ replica and name no Galera minimum.
 {{- end }}
 {{- if and (eq $key "database.instance.replicas") (lt (int64 $value) 1) }}
 {{- fail (printf "iam-db: `database.instance.replicas` must be at least 1 while `database.create` is true, because a MariaDB with no replica is a database with no pods, and is %s." (toJson $value)) }}
+{{- end }}
+{{- if and (eq $key "database.instance.replicas") (gt (int64 $value) 1) }}
+{{- fail (printf "iam-db: `database.instance.replicas` must be at most 1 while `database.create` is true, because more than one MariaDB replica means Galera and Galera is not designed (yaadgaar 650, ADR-1156), and is %s. Set it to 1." (toJson $value)) }}
 {{- end }}
 {{- if and (ne $key "database.port") (ne $key "database.maxConnections") (ne $key "database.engineMaxConnections") (not (hasKey $ceiling $key)) (gt (int64 $value) 2147483647) }}
 {{- fail (printf "iam-db: `%s` must be at most 2147483647, the largest value of the int32 field Kubernetes stores a replica count in, and is %s." $key (toJson $value)) }}
