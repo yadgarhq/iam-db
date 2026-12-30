@@ -397,8 +397,10 @@ database:
     # loud failure — but pinning avoids it entirely.
     image: mariadb:11.8.8
 
-    # ONE replica. More than one MariaDB replica means Galera, which is a different
-    # topology with its own failure modes. The two-replica invariant in this estate
+    # ONE replica, and the chart REFUSES more than one at render (yaadgaar 650, ADR-1156):
+    # more than one MariaDB replica means Galera, which is a different topology with its
+    # own failure modes, and Galera is not designed. A later Galera design lifts the check.
+    # The two-replica invariant in this estate
     # is about the SERVICES rather than the engine: it exists so client-side
     # balancing and the migration race are reachable, and this module's own
     # `replicaCount` exercises both against one engine.

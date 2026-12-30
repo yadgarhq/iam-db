@@ -284,7 +284,8 @@ REPLICA_KNOBS = [
     (("replicaCount",), "Deployment", ("spec", "replicas")),
     (("autoscaling", "minReplicas"), "ScaledObject", ("spec", "minReplicaCount")),
     (("autoscaling", "maxReplicas"), "ScaledObject", ("spec", "maxReplicaCount")),
-    (("database", "instance", "replicas"), "MariaDB", ("spec", "replicas")),
+    # `database.instance.replicas` is absent on purpose: above 1 it is refused (650, ADR-1156),
+    # so neither 1000000 nor the int32 ceiling can render. Its own tests sit under "--- 650".
 ]
 API = (*KEDA, *MARIADB)
 
@@ -460,11 +461,31 @@ def test_create_true_with_instance_replicas_zero_is_refused_by_name(tmp_path, va
     assert "`database.instance.replicas`" in result.stderr and "at least 1" in result.stderr, result.stderr
 
 
-@pytest.mark.parametrize("value", [1, "1", 2, 3], ids=repr)
-def test_create_true_with_instance_replicas_one_or_more_renders(tmp_path, value):
+@pytest.mark.parametrize("value", [1, "1"], ids=repr)
+def test_create_true_with_instance_replicas_one_renders(tmp_path, value):
     result = render(write(tmp_path, replica_overlay(INSTANCE_REPLICAS, value)), *API)
     assert result.returncode == 0, result.stderr
     assert rendered_field(result.stdout, "MariaDB", ("spec", "replicas")) == int(value)
+
+
+# --- 650 (ADR-1156): database.instance.replicas > 1 is refused ---------------------------
+# More than one MariaDB replica means Galera, and no Galera topology is designed. A later
+# Galera design lifts the check.
+
+
+@pytest.mark.parametrize("value", [2, 3, "2", 1.5e1], ids=repr)
+def test_create_true_with_instance_replicas_above_one_is_refused_naming_galera(tmp_path, value):
+    result = render(write(tmp_path, replica_overlay(INSTANCE_REPLICAS, value)), *API)
+    assert result.returncode != 0, f"database.instance.replicas={value!r} rendered: no refusal"
+    assert "`database.instance.replicas`" in result.stderr, result.stderr
+    assert "at most 1" in result.stderr and "Galera is not designed" in result.stderr, result.stderr
+
+
+def test_the_instance_replicas_ceiling_is_not_read_while_create_is_false(tmp_path):
+    body = {"database": {"create": False, "instance": {"replicas": 2}}}
+    result = render(write(tmp_path, body), *API)
+    assert result.returncode == 0, result.stderr
+    assert "kind: MariaDB" not in result.stdout
 
 
 def test_the_instance_replicas_floor_is_not_read_while_create_is_false(tmp_path):
