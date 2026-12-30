@@ -11,6 +11,8 @@
 //! refusal writes nothing.
 //!
 //! 1. Format: `INVALID_ARGUMENT`, decided from the request before any read.
+//!    1a. Not the ADR-1623 system user: `INVALID_ARGUMENT`, from the request
+//!    too (`not_system_user`).
 //! 2. The live `administrators` row, `FOR UPDATE` — the lock `SyncTeams` and
 //!    the declared enrolment arm take too, so this serialises with both.
 //! 3. No live member of `administrators`. This closes the arm for good after
@@ -78,6 +80,13 @@ impl IamDb {
             return Err(Status::invalid_argument(
                 "user_id must be \"yadgar:user:\" followed by a lowercase canonical uuidv7",
             ));
+        }
+        // STEP 1a, from the request like step 1: the ADR-1623 system user never
+        // gets an `iam_user` row, so it can never log in (yaadgaar #1213). It
+        // is well formed, so step 1 passes it.
+        if let Err(refusal) = not_system_user(&r.user_id) {
+            call.fail("INVALID_ARGUMENT");
+            return Err(refusal);
         }
 
         let mut conn = self.acquire(deadline).await?;

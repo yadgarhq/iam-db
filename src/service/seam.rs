@@ -64,6 +64,11 @@ impl IamDb {
         let call = admitted(caller, call)?;
         let deadline = Deadline::of(&req);
         let r = req.into_inner();
+        // The ADR-1623 system user never holds a password (yaadgaar #1213).
+        if let Err(refusal) = not_system_user(&r.user_id) {
+            call.fail("INVALID_ARGUMENT");
+            return Err(refusal);
+        }
         conn::store_work(self.store_password(r, deadline, call)).await
     }
 
@@ -83,6 +88,12 @@ impl IamDb {
         let rid = request_id_of(&req);
         let deadline = Deadline::of(&req);
         let r = req.into_inner();
+        // The ADR-1623 system user never holds a credential (yaadgaar #1213).
+        // Before the auth event is read, so nothing is written.
+        if let Err(refusal) = not_system_user(&r.user_id) {
+            call.fail("INVALID_ARGUMENT");
+            return Err(refusal);
+        }
         conn::store_work(self.mint_credential(r, deadline, &rid, call)).await
     }
 

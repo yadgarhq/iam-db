@@ -65,6 +65,14 @@ impl IamDb {
 
         idempotency_sensor(&r);
 
+        // THE ADR-1623 SYSTEM USER IS NEVER ENROLLED, on any arm (yaadgaar
+        // #1213). FIRST, so the declared-administrator arm below cannot return
+        // before it: that arm is the one a pending system user would reach.
+        if let Err(refusal) = not_system_user(&r.user_id) {
+            call.fail("INVALID_ARGUMENT");
+            return Err(refusal);
+        }
+
         // Explicit, because the alternative is worse than a rejection. The
         // column is NOT NULL, so FROM_UNIXTIME(NULL) makes the engine refuse
         // under STRICT_TRANS_TABLES — and `db()` renders every engine error as
