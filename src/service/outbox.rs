@@ -14,7 +14,8 @@
 //! `limit`. Every outbox `INSERT` then waits for the claim. At READ COMMITTED
 //! there is no gap lock, and a scanned row that does not match is unlocked.
 //!
-//! **1213 IS RETRIED, 1205 IS NOT** (ADR-1616, ADR-1776 (a)). A deadlock
+//! **1213 AND 1020 ARE RETRIED, 1205 IS NOT** (ADR-1616, ADR-1776 (a)). A deadlock
+//! or a snapshot conflict
 //! retries the whole transaction up to [`DEADLOCK_RETRIES`] times, then
 //! answers UNAVAILABLE. A lock wait timeout answers UNAVAILABLE at once.
 //!
@@ -25,8 +26,8 @@ use std::future::Future;
 use std::net::IpAddr;
 use std::pin::Pin;
 
-use sqlx::mysql::MySqlDatabaseError;
 use sqlx::MySqlConnection;
+use yadgar_store::sqlstate::{classify, Contention};
 
 use super::*;
 use crate::pb::yadgar::audit::v1::{AuthEvent, AuthKind, AuthOutcome};
@@ -35,12 +36,10 @@ use crate::pb::yadgar::audit::v1::{AuthEvent, AuthKind, AuthOutcome};
 const MAX_LIMIT: u32 = 500; // ADR-0569-EXCEPTION(CB): ClaimAuthEventsRequest.limit is 1..500 in iamdb.proto.
 /// The longest lease one claim may hold, in seconds.
 const MAX_LEASE_SECONDS: u32 = 300; // ADR-0569-EXCEPTION(CB): ClaimAuthEventsRequest.lease_seconds is 1..300 in iamdb.proto.
-/// How many times a transaction that met 1213 runs again.
+/// How many times a transaction that met 1213 or 1020 runs again.
 const DEADLOCK_RETRIES: u32 = 3; // ADR-0569-EXCEPTION(CB): ADR-1616 fixes the retry count for every -db.
 /// The widest `self_asserted_user_id`, in bytes (the column and `audit-db`).
 const MAX_USER_BYTES: usize = 160; // ADR-0569-EXCEPTION(CB): the AuthEvent field rule, shared with audit-db.
-
-const ER_LOCK_DEADLOCK: u16 = 1213;
 
 const INSERT: &str = "INSERT INTO iam_auth_outbox
                           (id, occurred_at, kind, outcome, self_asserted_user_id, source_addr)
@@ -161,10 +160,10 @@ type Attempt<'c, T> = Pin<Box<dyn Future<Output = Result<T, sqlx::Error>> + Send
 /// What a held claim awaits after its `UPDATE` (the test seam only).
 type Hold = Pin<Box<dyn Future<Output = ()> + Send>>;
 
+/// Whether `e` is a deadlock (1213) or a snapshot conflict (1020), by
+/// `yadgar-store`'s shared `sqlstate::classify` (ADR-1616).
 fn is_deadlock(e: &sqlx::Error) -> bool {
-    e.as_database_error()
-        .and_then(|d| d.try_downcast_ref::<MySqlDatabaseError>())
-        .is_some_and(|m| m.number() == ER_LOCK_DEADLOCK)
+    classify(e) == Some(Contention::Deadlock)
 }
 
 /// Run `once` in a READ COMMITTED transaction on `conn` and commit. A 1213

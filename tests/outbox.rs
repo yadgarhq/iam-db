@@ -306,6 +306,40 @@ async fn a_failed_outbox_insert_rolls_the_credential_back_too() {
     assert_eq!(outbox_count(&svc).await, 0);
 }
 
+/// yaadgaar 1444: a MariaDB 1020 (`ER_CHECKREAD`, a snapshot conflict) runs the
+/// outbox transaction again, like a 1213 (ADR-1616, `yadgar-store` v0.9.3's
+/// `classify`). A trigger raises 1020 with `SIGNAL` on the first two inserts. A
+/// MyISAM table counts the attempts because a rollback cannot undo its rows.
+/// The third attempt commits, so the call answers OK where the local 1213-only
+/// map answered `UNAVAILABLE` on the first.
+#[tokio::test]
+async fn a_1020_on_the_outbox_insert_runs_the_transaction_again() {
+    let svc = fresh("iamdb_outbox_1020_retry").await;
+    for stmt in [
+        "CREATE TABLE test_1020_hits (n INT AUTO_INCREMENT PRIMARY KEY) ENGINE=MyISAM",
+        "CREATE TRIGGER test_1020_bi BEFORE INSERT ON iam_auth_outbox FOR EACH ROW BEGIN \
+           INSERT INTO test_1020_hits VALUES (NULL); \
+           IF (SELECT COUNT(*) FROM test_1020_hits) <= 2 THEN \
+             SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1020, MESSAGE_TEXT = 'Record has changed'; \
+           END IF; \
+         END",
+    ] {
+        sqlx::query(stmt)
+            .execute(svc.pool())
+            .await
+            .expect("test hook");
+    }
+    fail(&svc, draft(AuthKind::Login, None))
+        .await
+        .expect("the third attempt commits");
+    let hits: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM test_1020_hits")
+        .fetch_one(svc.pool())
+        .await
+        .expect("hits");
+    assert_eq!(hits, 3, "two refused attempts, then the one that commits");
+    assert_eq!(outbox_count(&svc).await, 1);
+}
+
 // --- Criterion 6: the failure row --------------------------------------------
 
 #[tokio::test]
