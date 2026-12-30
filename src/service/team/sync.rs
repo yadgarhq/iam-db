@@ -144,7 +144,8 @@ impl IamDb {
 }
 
 /// Step 2: names `^[a-z][a-z0-9-]{0,62}$` and unique, members canonical user
-/// ids (the rule `canonical_user_id` states) and unique within their team.
+/// ids (the rule `canonical_user_id` states), not the ADR-1623 system user,
+/// and unique within their team.
 fn validate(teams: &[DeclaredTeam]) -> Result<Vec<Declared>, Status> {
     let mut names = BTreeSet::new();
     let mut out = Vec::with_capacity(teams.len());
@@ -174,6 +175,15 @@ fn validate(teams: &[DeclaredTeam]) -> Result<Vec<Declared>, Status> {
                 return Err(Status::invalid_argument(format!(
                     "teams[{}].member_user_ids[{j}] must be \"yadgar:user:\" followed by \
                      a lowercase canonical uuidv7",
+                    t.name
+                )));
+            }
+            // THE ONE WELL-FORMED ID REFUSED RATHER THAN SKIPPED OR STORED
+            // PENDING: the ADR-1623 system user, in any team (yaadgaar #1213).
+            // Pending, it would let the F2 `CreateUser` give it a login.
+            if is_system_user(m) {
+                return Err(Status::invalid_argument(format!(
+                    "teams[{}].member_user_ids[{j}] {SYSTEM_USER_REFUSAL}",
                     t.name
                 )));
             }

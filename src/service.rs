@@ -120,6 +120,8 @@ mod password;
 mod policy;
 mod seam;
 mod setting;
+mod system_user;
+use system_user::{is_system_user, not_system_user, SYSTEM_USER_REFUSAL};
 mod team;
 
 /// This service's name, on every telemetry record and on the rotation
