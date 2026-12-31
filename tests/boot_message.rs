@@ -187,7 +187,7 @@ fn a_malformed_db_acquire_timeout_seconds_names_the_variable_and_the_chart_key()
     );
 }
 
-/// The four listener limits (ADR-1006) at the chart's shipped values, each with
+/// The five listener limits (ADR-1006) at the chart's shipped values, each with
 /// the chart value that renders it.
 const LIMITS_ENV: &[(&str, &str)] = &[
     ("LISTEN_MAX_CONCURRENT_STREAMS", "256"),
@@ -206,7 +206,7 @@ fn transport_env() -> Vec<(&'static str, &'static str)> {
     vars
 }
 
-/// ADR-1006, ADR-0569: the library has NO default for any of the four limits,
+/// ADR-1006, ADR-0569: the library has NO default for any of the five limits,
 /// so each absent one refuses the boot, naming the variable and the chart
 /// value. Every key is removed in turn: a binary that defaulted one would pass
 /// the other four and fail only here.
@@ -228,6 +228,10 @@ fn an_absent_server_limit_is_refused_naming_the_variable_and_the_chart_key() {
         (
             "LISTEN_MAX_HEADER_LIST_BYTES",
             "server.limits.maxHeaderListBytes",
+        ),
+        (
+            "LISTEN_MAX_CONNECTION_AGE_SECS",
+            "server.limits.maxConnectionAgeSeconds",
         ),
     ];
     for (var, chart) in chart_keys {
