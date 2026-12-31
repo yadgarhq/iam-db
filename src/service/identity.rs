@@ -15,7 +15,7 @@ mod bootstrap;
 pub use bootstrap::BOOTSTRAP_CREATE_REFUSED;
 
 /// A blind index is an HMAC-SHA256, so exactly this many bytes.
-const BLIND_INDEX_BYTES: usize = 32;
+pub(in crate::service) const BLIND_INDEX_BYTES: usize = 32;
 
 impl IamDb {
     pub(super) async fn insert_user(
