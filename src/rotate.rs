@@ -68,7 +68,7 @@ pub use yadgar_lifecycle::rotate::{
 // `watch_set` with a production `use` of exactly this path.
 use yadgar_lifecycle::serve_tls::ServerTls;
 
-/// The rotation schedule, refused with its cause chain (ADR-0591).
+/// The rotation schedule, refused with its cause chain (ledger 590, 733).
 ///
 /// `chain`, not `to_string`: `ScheduleError` keeps its cause as the `source`
 /// and out of `Display` (lifecycle ledger 737), so a bare `to_string` drops the

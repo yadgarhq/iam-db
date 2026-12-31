@@ -66,7 +66,7 @@
 //! [`crate::rotate::watch_set`] folds in; `tests/assembly.rs` holds it.
 
 use tonic::transport::Server;
-// THE ONE ERROR-CHAIN FLATTENER FOR THE ESTATE (ADR-0591). The lifted error
+// THE ONE ERROR-CHAIN FLATTENER FOR THE ESTATE (ledger 590, 733). The lifted error
 // keeps tonic's transport error as its `source` rather than flattening it, so
 // the binary flattens once, here.
 use yadgar_telemetry::diagnose::chain;

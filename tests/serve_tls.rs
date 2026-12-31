@@ -682,7 +682,7 @@ async fn a_certificate_or_key_file_with_nothing_in_it_is_an_error() {
 /// AND THE REFUSAL HAS TO SAY WHAT WAS WRONG. tonic's own `Display` is the two
 /// words `transport error`; the reason is one `source()` hop down, in rustls's
 /// `keys may not be consistent`. `serve::refusal` is the ONE flattener `main`
-/// prints a listener refusal through (ADR-0591), so asserting it here is
+/// prints a listener refusal through (ledger 590, 733), so asserting it here is
 /// asserting what an operator reads. MUTATION: make `serve::refusal` return
 /// `e.to_string()` and this goes red.
 #[tokio::test]
