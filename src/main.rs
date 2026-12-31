@@ -205,7 +205,7 @@ fn watch_and_schedule(
 ) -> Result<(rotate::Inputs, rotate::Schedule), Box<dyn std::error::Error>> {
     let rotation_config = rotate::Configuration::mounted();
     let watch_inputs = rotate::watch_set(listen_tls, db_password_file, ssl_ca, &rotation_config);
-    let schedule = rotation_config.schedule().map_err(|e| e.to_string())?;
+    let schedule = rotate::schedule_of(&rotation_config)?;
     Ok((watch_inputs, schedule))
 }
 
