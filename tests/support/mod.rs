@@ -183,11 +183,25 @@ pub fn boot_env(root: &Path) -> Vec<(&'static str, String)> {
     std::fs::write(&password_path, &dsn.password)
         .unwrap_or_else(|e| panic!("the password file must be writable: {e}"));
 
+    env_for(dsn.host, dsn.port, database, dsn.user, &password_path)
+}
+
+/// [`boot_env`]'s variables for an engine at `host:port`, with no engine behind
+/// them: the part of the environment that does not come from `YADGAR_TEST_DSN`,
+/// for a refusal reached before the first probe (yaadgaar #1486).
+/// `password_path` is only named, never written.
+pub fn env_for(
+    host: String,
+    port: String,
+    database: String,
+    user: String,
+    password_path: &Path,
+) -> Vec<(&'static str, String)> {
     vec![
-        ("DB_HOST", dsn.host),
-        ("DB_PORT", dsn.port),
+        ("DB_HOST", host),
+        ("DB_PORT", port),
         ("DB_NAME", database),
-        ("DB_USER", dsn.user),
+        ("DB_USER", user),
         ("DB_MAX_CONNECTIONS", "4".to_string()),
         ("REPLICAS", "1".to_string()),
         ("DB_ENGINE_MAX_CONNECTIONS", "20".to_string()),
@@ -429,6 +443,35 @@ impl Drop for Booted {
         let _ = self.child.wait();
         remove_root(&self.root);
     }
+}
+
+/// Run the binary to its refusal inside the same mount namespace [`Booted`]
+/// uses, with `document` as the shared configuration document, and return its
+/// stderr. For a refusal reached AFTER the mounted document is read and BEFORE
+/// any engine is dialled (yaadgaar #1486): the binary must exit non-zero.
+pub fn refusal_with_document(vars: &[(&str, String)], document: &str) -> String {
+    let root = fresh_root();
+    std::fs::write(root.join("shared").join("shared.yaml"), document)
+        .expect("the document must be written");
+    let path = std::env::var_os("PATH").expect("the test runner must have a PATH");
+    let out = Command::new("unshare")
+        .args(["-rm", "sh", "-c", SCRIPT, "sh"])
+        .arg(&root)
+        .arg(BIN)
+        .env_clear()
+        .env("PATH", path)
+        .envs(vars.iter().map(|(k, v)| (*k, v.as_str())))
+        .stdin(Stdio::null())
+        .output()
+        .unwrap_or_else(|e| panic!("`unshare` could not be started: {e}"));
+    remove_root(&root);
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(
+        !out.status.success(),
+        "a refused boot must exit non-zero: {:?}: {stderr}",
+        out.status
+    );
+    stderr
 }
 
 /// The exit status as a sentence that says whether a signal ended it.
