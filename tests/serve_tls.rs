@@ -789,6 +789,40 @@ async fn optional_accepts_a_caller_presenting_no_certificate() {
     );
 }
 
+/// The other half of `optional`: a caller presenting a certificate the
+/// configured authority signed is served. Without it the refusal case below
+/// could pass against a listener that turns every presented certificate away.
+#[tokio::test]
+async fn optional_accepts_a_caller_signed_by_the_configured_authority() {
+    let client = client_pki();
+    let (port, server_ca) = verifying("optional", Some(&client.ca_pem)).await;
+
+    assert_eq!(
+        reach(port, Some(presenting(&server_ca, &client))).await,
+        Ok(())
+    );
+}
+
+/// `optional` waives the demand for a certificate, not the check of one that is
+/// presented: a caller whose certificate a FOREIGN authority signed is refused,
+/// as under `required`.
+///
+/// MUTATION: a listener that installs `client_ca_root` only for `required` (so
+/// `optional` verifies nothing) turns this red (yaadgaar 620).
+#[tokio::test]
+async fn optional_refuses_a_caller_signed_by_another_authority() {
+    let client = client_pki();
+    let stranger = client_pki();
+    let (port, server_ca) = verifying("optional", Some(&client.ca_pem)).await;
+
+    assert!(
+        reach(port, Some(presenting(&server_ca, &stranger)))
+            .await
+            .is_err(),
+        "an optional listener must refuse a certificate its authority did not sign"
+    );
+}
+
 /// `off` asks for no certificate, so the caller every hop runs today still
 /// reaches the service — the value the chart's `ci/values.yaml` and B-P1's
 /// parent fixture state.
