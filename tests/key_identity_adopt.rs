@@ -745,3 +745,35 @@ async fn set_still_refuses_a_populated_store_after_a_refused_adoption() {
     );
     assert_eq!(stored_marker(&svc).await, None);
 }
+
+#[tokio::test]
+async fn an_idempotency_key_wider_than_its_column_is_invalid_argument_and_records_nothing() {
+    // `iam_key_identity.idempotency_key` is VARCHAR(255), counted in
+    // characters (yaadgaar #1476 item 3). A longer key reached the INSERT and
+    // answered UNAVAILABLE under strict `sql_mode`, a retryable status for a
+    // request that can never succeed; truncated, it broke the replay. THE
+    // ASSERTION THAT REDDENS without the bound: the 256-character `refused`.
+    let svc = fresh("iam_db_adopt_key_bound").await;
+    let ids = people(&svc, 2).await;
+    for (what, key) in [
+        ("256 characters", "k".repeat(256)),
+        ("256 two-byte characters", "é".repeat(256)),
+    ] {
+        refused(
+            adopt(&svc, adopt_request(&fingerprint(1), 1, &ids, &key)).await,
+            Code::InvalidArgument,
+            what,
+        );
+        assert_eq!(stored_marker(&svc).await, None, "{what}: nothing recorded");
+    }
+    // 255 TWO-BYTE characters fit: the column counts characters, not bytes.
+    assert_eq!(
+        adopt(
+            &svc,
+            adopt_request(&fingerprint(1), 1, &ids, &"é".repeat(255))
+        )
+        .await
+        .expect("a key of 255 characters fits the column"),
+        KeyIdentityOutcome::Recorded
+    );
+}

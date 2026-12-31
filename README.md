@@ -49,6 +49,21 @@ Install iam-db from the published OCI chart: `helm install iam-db oci://ghcr.io/
 
 A checkout of `chart/` renders `image.tag: latest`, a moving tag. Use a checkout for development only.
 
+## Rolling back across a migration
+
+An older binary does not boot on a database that a newer binary migrated.
+`yadgar-store` reads the highest applied migration at boot. When that number is
+above the highest migration the binary carries, the boot stops with
+`DatabaseAhead` ("database is at migration N but this binary knows only up to
+M"). The pod then restarts and never serves.
+
+So "revert the release" is not a rollback after a release that adds a
+migration. For example, `RotateKeyIdentity` adds migration 23, the
+`iam_key_rotation` table. A binary from before it knows only up to 22 and does
+not boot on a migrated database. To go back, restore the database from the
+backup taken before the upgrade, then deploy the older release. Otherwise, fix
+forward with a newer release.
+
 ## Local development
 
 ```bash

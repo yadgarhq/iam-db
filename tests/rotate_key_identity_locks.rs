@@ -226,3 +226,78 @@ async fn a_row_inserted_before_the_rotation_locks_makes_it_abort() {
     assert_eq!(after.marker, before.marker, "nothing written");
     assert_eq!(after.rows[..1], before.rows[..], "nothing written");
 }
+
+#[tokio::test]
+async fn the_rotation_of_an_empty_store_blocks_create_user_until_it_commits() {
+    // yaadgaar #1476 item 4. An empty store holding marker K1, rotated under
+    // `expect_stored` with empty rows: the `iam_user` read finds NO row, so
+    // only its gap lock (on the supremum) holds a CreateUser off. The other
+    // lock tests all seed rows first. THE ASSERTION THAT REDDENS when the read
+    // takes no gap lock (READ COMMITTED, or no `FOR UPDATE`): "the CreateUser
+    // waits on iam_user while the rotation holds its locks".
+    let svc = Arc::new(fresh("iam_db_rotl_empty").await);
+    record(&svc, &K1).await;
+
+    create_waits_for_the_rotation(svc, create_request("", 9)).await;
+}
+
+#[tokio::test]
+async fn two_concurrent_keyed_rotations_answer_one_commit_and_one_failed_precondition() {
+    // yaadgaar #1476 item 6, ruling #776 (a). Two keyed rotations under
+    // different keys each take a gap lock in the D9 ledger, then queue on the
+    // `iam_user` rows. The first to reach its ledger INSERT waits on the
+    // other's gap lock while the other waits on its rows: a deadlock (1213).
+    // The victim runs again (ADR-1616: up to three times), now finds the new
+    // marker, and is refused FAILED_PRECONDITION, the contract's code for "a
+    // rotation already committed". THE ASSERTION THAT REDDENS without the
+    // retry: the sorted codes, where the victim answers UNAVAILABLE.
+    let svc = Arc::new(fresh("iam_db_rotl_deadlock").await);
+    record(&svc, &K1).await;
+    person(&svc, 1).await;
+    person(&svc, 2).await;
+    let rows = rows_for(&svc).await;
+    let before = snapshot(&svc).await;
+    let mut holder = hold_marker(&svc).await;
+
+    let start = |key: &'static str| {
+        let svc = svc.clone();
+        let rows = rows.clone();
+        tokio::spawn(async move { rotate(&svc, request(stored(&K1), &K2, rows, key)).await })
+    };
+    // The first parks on the marker with its ledger gap lock and its rows.
+    let first = start("rot-a");
+    assert!(
+        until_waiting(&svc, "%FROM iam_key_identity%FOR UPDATE%").await,
+        "the first rotation waits on the marker lock"
+    );
+    // The second parks on the rows with its own ledger gap lock.
+    let second = start("rot-b");
+    assert!(
+        until_waiting(&svc, "%FROM iam_user FOR UPDATE%").await,
+        "the second rotation waits on the iam_user rows"
+    );
+    commit(&mut holder).await;
+
+    let mut codes = vec![
+        first
+            .await
+            .expect("join")
+            .map(|_| Code::Ok)
+            .unwrap_or_else(|e| e.code()),
+        second
+            .await
+            .expect("join")
+            .map(|_| Code::Ok)
+            .unwrap_or_else(|e| e.code()),
+    ];
+    codes.sort_by_key(|c| *c as i32);
+    assert_eq!(codes, vec![Code::Ok, Code::FailedPrecondition]);
+
+    // Exactly one rotation's writes: the new marker, and each row once.
+    let after = snapshot(&svc).await;
+    assert_eq!(after.marker, Some(K2.pair()));
+    for (old, new) in before.rows.iter().zip(after.rows.iter()) {
+        assert_eq!(new.version, old.version + 1, "{}", old.id);
+        assert_eq!(new.blind, new_blind(&old.blind), "{}", old.id);
+    }
+}

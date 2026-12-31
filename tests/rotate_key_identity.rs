@@ -330,6 +330,95 @@ async fn two_rows_with_the_same_new_blind_index_are_invalid_argument() {
     .await;
 }
 
+#[tokio::test]
+async fn a_new_blind_index_equal_to_another_rows_stored_one_is_invalid_argument() {
+    // THE CRAFTED CYCLIC SWAP (yaadgaar #1476 item 1): row A's new blind index
+    // is row B's stored one, and the reverse. The new values are distinct from
+    // each other and every row's bytes match, so only the stored values can
+    // refuse it. Without that check the first UPDATE met the UNIQUE key and
+    // answered UNAVAILABLE, outside the contract's refusal list. THE ASSERTION
+    // THAT REDDENS: the code in `refuse_all`.
+    let svc = fresh("iam_db_rot_inv_swap").await;
+    record(&svc, &K1).await;
+    person(&svc, 1).await;
+    person(&svc, 2).await;
+    let mut swap = rows_for(&svc).await;
+    swap[0].external_id_blind_index = swap[1].expect_external_id_blind_index.clone();
+    swap[1].external_id_blind_index = swap[0].expect_external_id_blind_index.clone();
+    // One way only: A takes B's index, and B moves to a fresh one.
+    let mut one_way = rows_for(&svc).await;
+    one_way[0].external_id_blind_index = one_way[1].expect_external_id_blind_index.clone();
+
+    // Refused BEFORE any UPDATE, on the stored values, and not by the UNIQUE
+    // key's own refusal: the message names the rule.
+    let err = rotate(&svc, request(stored(&K1), &K2, swap.clone(), ""))
+        .await
+        .expect_err("refused");
+    assert!(
+        err.message().contains("another row's stored blind index"),
+        "{err:?}"
+    );
+    refuse_all(
+        &svc,
+        vec![
+            ("cyclic swap", request(stored(&K1), &K2, swap, "")),
+            ("one way", request(stored(&K1), &K2, one_way, "")),
+        ],
+        Code::InvalidArgument,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_new_blind_index_equal_to_its_own_rows_stored_one_is_accepted() {
+    // The rule is about ANOTHER row: a row that keeps its own index collides
+    // with nothing.
+    let svc = fresh("iam_db_rot_own_blind").await;
+    record(&svc, &K1).await;
+    person(&svc, 1).await;
+    let mut rows = rows_for(&svc).await;
+    rows[0].external_id_blind_index = rows[0].expect_external_id_blind_index.clone();
+    assert_eq!(
+        rotate(&svc, request(stored(&K1), &K2, rows, ""))
+            .await
+            .expect("commits"),
+        1
+    );
+}
+
+#[tokio::test]
+async fn an_idempotency_key_wider_than_its_column_is_invalid_argument() {
+    // `iam_key_rotation.idempotency_key` is VARCHAR(255), counted in
+    // characters (yaadgaar #1476 item 3). A longer key failed at the ledger
+    // INSERT, the LAST statement, and answered UNAVAILABLE on every retry. THE
+    // ASSERTION THAT REDDENS without the bound: the code in `refuse_all`.
+    let svc = fresh("iam_db_rot_inv_key").await;
+    record(&svc, &K1).await;
+    person(&svc, 1).await;
+    let rows = rows_for(&svc).await;
+    refuse_all(
+        &svc,
+        vec![
+            (
+                "256 characters",
+                request(stored(&K1), &K2, rows.clone(), &"k".repeat(256)),
+            ),
+            (
+                "256 two-byte characters",
+                request(stored(&K1), &K2, rows.clone(), &"é".repeat(256)),
+            ),
+        ],
+        Code::InvalidArgument,
+    )
+    .await;
+    // 255 TWO-BYTE characters fit: the column counts characters, not bytes.
+    let key = "é".repeat(255);
+    let first = rotate(&svc, request(stored(&K1), &K2, rows.clone(), &key)).await;
+    assert_eq!(first.expect("a key of 255 characters fits the column"), 1);
+    let replay = rotate(&svc, request(stored(&K1), &K2, rows, &key)).await;
+    assert_eq!(replay.expect("and replays"), 1);
+}
+
 // ---------------------------------------------------------------- FAILED_PRECONDITION
 
 #[tokio::test]

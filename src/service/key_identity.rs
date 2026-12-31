@@ -52,6 +52,10 @@ fn same_row(id: &str) -> String {
 /// `iam_key_identity.key_fingerprint` is `VARBINARY(255)`, counted in BYTES.
 const MAX_KEY_FINGERPRINT: usize = 255;
 
+/// `idempotency_key` on `iam_key_identity` and `iam_key_rotation` is
+/// `VARCHAR(255)`, counted in CHARACTERS.
+const MAX_IDEMPOTENCY_KEY: usize = 255;
+
 /// The stored marker: the pair, and the idempotency key that wrote it.
 ///
 /// It is read whole and NEVER returned. The comparison happens here, as the
@@ -212,11 +216,25 @@ struct Presented<'a> {
 }
 
 /// The idempotency key a request carries; empty when it carries none.
-fn key_of(idempotency: &Option<crate::pb::yadgar::common::v1::Idempotency>) -> String {
-    idempotency
+///
+/// **REFUSED INVALID_ARGUMENT WHEN WIDER THAN ITS COLUMN** (yaadgaar #1476
+/// item 3), counted in `char`s as `utf8mb4` counts. The engine's own refusal
+/// is UNAVAILABLE through `db()`, retryable for a request that never
+/// succeeds; a non-strict `sql_mode` truncates, and the replay breaks.
+/// `presented`'s width rule, applied to the key.
+fn key_of(
+    idempotency: &Option<crate::pb::yadgar::common::v1::Idempotency>,
+) -> Result<String, Status> {
+    let key = idempotency
         .as_ref()
         .map(|i| i.key.clone())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    match key.chars().count() > MAX_IDEMPOTENCY_KEY {
+        true => Err(Status::invalid_argument(
+            "the idempotency key is wider than the column can hold (255 characters)",
+        )),
+        false => Ok(key),
+    }
 }
 
 /// D9 FIRST, THEN THE COMPARISON, and the order is the contract's.
@@ -357,7 +375,7 @@ impl IamDb {
         deadline: Deadline,
     ) -> Result<KeyIdentityOutcome, Status> {
         presented(&r.key_fingerprint, r.derivation_version)?;
-        let key = key_of(&r.idempotency);
+        let key = key_of(&r.idempotency)?;
 
         let mut conn = self.acquire(deadline).await?;
         let mut tx = conn.begin(Isolation::Default).await?;

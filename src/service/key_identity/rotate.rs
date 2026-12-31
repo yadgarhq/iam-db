@@ -27,10 +27,18 @@
 //! Every read is a LOCKING read, so the transaction never opens a snapshot.
 //! A refusal returns before the commit, and the dropped transaction rolls back
 //! the marker INSERT of step 3 with everything else: nothing is written.
+//!
+//! **1213 AND 1020 RUN THE WHOLE TRANSACTION AGAIN** (ADR-1616, ruling #776
+//! (a); yaadgaar #1476 item 6), up to `DEADLOCK_RETRIES` times, then answer
+//! UNAVAILABLE. Two keyed rotations deadlock on the D9 ledger's gap locks
+//! (`two_concurrent_keyed_rotations_answer_one_commit_and_one_failed_precondition`).
+//! The victim's next attempt finds the winner's marker and is refused
+//! FAILED_PRECONDITION, the contract's code for a rotation that committed.
 
 use std::collections::HashSet;
 
 use prost::Message;
+use yadgar_store::sqlstate::{classify, Contention, DEADLOCK_RETRIES};
 
 use super::*;
 use crate::pb::yadgar::iamdb::v1::rotate_key_identity_request::ExpectMarker;
@@ -93,7 +101,7 @@ fn checked(r: RotateKeyIdentityRequest) -> Result<Checked, Status> {
     Ok(Checked {
         expected,
         new,
-        key: key_of(&r.idempotency),
+        key: key_of(&r.idempotency)?,
         payload: canonical.encode_to_vec(),
         rows: r.rows,
     })
@@ -191,6 +199,82 @@ fn covered(stored: &[(String, Stored)], rows: &[KeyRotationRow]) -> Result<(), S
     Ok(())
 }
 
+/// A new blind index equal to ANOTHER row's STORED one: INVALID_ARGUMENT, a
+/// value that does not fit its UNIQUE column (yaadgaar #1476 item 1).
+///
+/// `each_row` compares the new values with each other only, so a crafted
+/// cyclic swap (A takes B's index, B takes A's) passes it, and `covered`
+/// passes it too. The rows are rewritten one at a time, so the first UPDATE
+/// meets `uq_iam_user_blind_index` while the other row still holds the value.
+/// Run after `covered`, so every stored row is a row of the request and the
+/// check reads `stored`, already locked. A row that keeps its OWN index
+/// collides with nothing and is accepted.
+fn unclaimed(stored: &[(String, Stored)], rows: &[KeyRotationRow]) -> Result<(), Status> {
+    let owner: std::collections::HashMap<&[u8], String> = stored
+        .iter()
+        .map(|(id, s)| (s.blind.as_slice(), same_row(id)))
+        .collect();
+    for (i, row) in rows.iter().enumerate() {
+        match owner.get(row.external_id_blind_index.as_slice()) {
+            Some(id) if *id != same_row(&row.user_id) => {
+                return Err(invalid(format!(
+                    "rows[{i}].external_id_blind_index equals another row's stored blind index; \
+                     the column is UNIQUE, nothing written"
+                )))
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Why one attempt at the rotation stopped: a refusal for the caller, or a
+/// store error that [`IamDb::rotation`] classifies before it answers.
+enum Fault {
+    Refused(Status),
+    Store(sqlx::Error),
+}
+
+impl From<Status> for Fault {
+    fn from(s: Status) -> Self {
+        Self::Refused(s)
+    }
+}
+
+impl From<sqlx::Error> for Fault {
+    fn from(e: sqlx::Error) -> Self {
+        Self::Store(e)
+    }
+}
+
+/// The answer for a fault that is not retried. A store error goes through
+/// `db()`, which logs it.
+fn answer(fault: Fault) -> Status {
+    match fault {
+        Fault::Refused(s) => s,
+        Fault::Store(e) => db(e),
+    }
+}
+
+/// A failed row UPDATE. A unique violation is refused INVALID_ARGUMENT, as
+/// `unclaimed` refuses it, and NEVER LOGGED (yaadgaar #1476 item 2): MariaDB's
+/// message is "Duplicate entry '<blind index>'", and `db()` logs the message.
+/// `user_conflict` in `identity` maps its own 1062 the same way. Under the
+/// locks and after `unclaimed`, no UPDATE should meet one.
+fn rewrite_failed(e: sqlx::Error) -> Fault {
+    match e
+        .as_database_error()
+        .is_some_and(|d| d.is_unique_violation())
+    {
+        true => Fault::Refused(invalid(
+            "a new external_id_blind_index collides with a stored one; the column is UNIQUE, \
+             nothing written"
+                .into(),
+        )),
+        false => Fault::Store(e),
+    }
+}
+
 impl IamDb {
     pub(in crate::service) async fn rotate_markers(
         &self,
@@ -218,96 +302,113 @@ impl IamDb {
         }
     }
 
+    /// ADR-1616's loop: an attempt that meets 1213 or 1020 runs again, up to
+    /// `DEADLOCK_RETRIES` times; any other fault answers at once.
     async fn rotation(&self, c: &Checked, deadline: Deadline) -> Result<u32, Status> {
         let mut conn = self.acquire(deadline).await?;
-        let mut tx = conn.begin(Isolation::RepeatableRead).await?;
-
-        // STEP 1: D9. The empty string is not a key.
-        if !c.key.is_empty() {
-            if let Some(answer) = replayed(&mut tx, c).await? {
-                return Ok(answer);
+        let mut retries = 0;
+        loop {
+            match attempt(&mut conn, c).await {
+                Ok(rows_rewritten) => return Ok(rows_rewritten),
+                Err(Fault::Store(e))
+                    if classify(&e) == Some(Contention::Deadlock) && retries < DEADLOCK_RETRIES =>
+                {
+                    retries += 1;
+                }
+                Err(fault) => return Err(answer(fault)),
             }
         }
-
-        // STEP 2: every row, soft-deleted included, and every gap, locked.
-        let stored = sqlx::query(
-            "SELECT id, external_id_ciphertext, display_name_ciphertext, external_id_blind_index
-               FROM iam_user FOR UPDATE",
-        )
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?
-        .iter()
-        .map(|row| {
-            Ok((
-                row.try_get::<String, _>("id").map_err(db)?,
-                Stored {
-                    ciphertext: row.try_get("external_id_ciphertext").map_err(db)?,
-                    display: row.try_get("display_name_ciphertext").map_err(db)?,
-                    blind: row.try_get("external_id_blind_index").map_err(db)?,
-                },
-            ))
-        })
-        .collect::<Result<Vec<_>, Status>>()?;
-
-        // STEP 3, then STEP 4: the codes in the contract's order.
-        marker_swapped(&mut tx, c).await?;
-        covered(&stored, &c.rows)?;
-
-        // STEP 5.
-        for row in &c.rows {
-            sqlx::query(
-                "UPDATE iam_user
-                    SET external_id_ciphertext = ?, display_name_ciphertext = ?,
-                        external_id_blind_index = ?,
-                        version = version + 1, updated_at = CURRENT_TIMESTAMP
-                  WHERE id = ?",
-            )
-            .bind(&row.external_id_ciphertext)
-            .bind(&row.display_name_ciphertext)
-            .bind(&row.external_id_blind_index)
-            .bind(&row.user_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-        }
-        if c.expected.is_some() {
-            // The singleton is locked and compared in STEP 3. The marker's
-            // `idempotency_key` is cleared: it is `SetKeyIdentity`'s D9
-            // payload, and the old key must not replay against the new marker.
-            sqlx::query(
-                "UPDATE iam_key_identity
-                    SET derivation_version = ?, key_fingerprint = ?, idempotency_key = '',
-                        recorded_at = CURRENT_TIMESTAMP
-                  WHERE singleton = 1",
-            )
-            .bind(c.new.derivation_version)
-            .bind(&c.new.key_fingerprint)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-        }
-        let rows_rewritten = c.rows.len() as u32;
-        if !c.key.is_empty() {
-            sqlx::query(
-                "INSERT INTO iam_key_rotation (idempotency_key, request_sha256, rows_rewritten)
-                 VALUES (?, UNHEX(SHA2(?, 256)), ?)",
-            )
-            .bind(&c.key)
-            .bind(&c.payload)
-            .bind(rows_rewritten)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-        }
-        tx.commit().await.map_err(db)?;
-        Ok(rows_rewritten)
     }
+}
+
+/// One attempt, in its own transaction. A fault drops the transaction, which
+/// rolls back everything it wrote.
+async fn attempt(conn: &mut crate::service::conn::Conn, c: &Checked) -> Result<u32, Fault> {
+    let mut tx = conn.begin(Isolation::RepeatableRead).await?;
+
+    // STEP 1: D9. The empty string is not a key.
+    if !c.key.is_empty() {
+        if let Some(answer) = replayed(&mut tx, c).await? {
+            return Ok(answer);
+        }
+    }
+
+    // STEP 2: every row, soft-deleted included, and every gap, locked.
+    let stored = sqlx::query(
+        "SELECT id, external_id_ciphertext, display_name_ciphertext, external_id_blind_index
+           FROM iam_user FOR UPDATE",
+    )
+    .fetch_all(&mut *tx)
+    .await?
+    .iter()
+    .map(|row| {
+        Ok((
+            row.try_get::<String, _>("id")?,
+            Stored {
+                ciphertext: row.try_get("external_id_ciphertext")?,
+                display: row.try_get("display_name_ciphertext")?,
+                blind: row.try_get("external_id_blind_index")?,
+            },
+        ))
+    })
+    .collect::<Result<Vec<_>, sqlx::Error>>()?;
+
+    // STEP 3, then STEP 4: the codes in the contract's order.
+    marker_swapped(&mut tx, c).await?;
+    covered(&stored, &c.rows)?;
+    unclaimed(&stored, &c.rows)?;
+
+    // STEP 5.
+    for row in &c.rows {
+        sqlx::query(
+            "UPDATE iam_user
+                SET external_id_ciphertext = ?, display_name_ciphertext = ?,
+                    external_id_blind_index = ?,
+                    version = version + 1, updated_at = CURRENT_TIMESTAMP
+              WHERE id = ?",
+        )
+        .bind(&row.external_id_ciphertext)
+        .bind(&row.display_name_ciphertext)
+        .bind(&row.external_id_blind_index)
+        .bind(&row.user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(rewrite_failed)?;
+    }
+    if c.expected.is_some() {
+        // The singleton is locked and compared in STEP 3. The marker's
+        // `idempotency_key` is cleared: it is `SetKeyIdentity`'s D9 payload,
+        // and the old key must not replay against the new marker.
+        sqlx::query(
+            "UPDATE iam_key_identity
+                SET derivation_version = ?, key_fingerprint = ?, idempotency_key = '',
+                    recorded_at = CURRENT_TIMESTAMP
+              WHERE singleton = 1",
+        )
+        .bind(c.new.derivation_version)
+        .bind(&c.new.key_fingerprint)
+        .execute(&mut *tx)
+        .await?;
+    }
+    let rows_rewritten = c.rows.len() as u32;
+    if !c.key.is_empty() {
+        sqlx::query(
+            "INSERT INTO iam_key_rotation (idempotency_key, request_sha256, rows_rewritten)
+             VALUES (?, UNHEX(SHA2(?, 256)), ?)",
+        )
+        .bind(&c.key)
+        .bind(&c.payload)
+        .bind(rows_rewritten)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(rows_rewritten)
 }
 
 /// The D9 answer for a key already in the ledger: the original count for the
 /// same payload, INVALID_ARGUMENT for another. `None`: not a replay.
-async fn replayed(tx: &mut sqlx::MySqlTransaction<'_>, c: &Checked) -> Result<Option<u32>, Status> {
+async fn replayed(tx: &mut sqlx::MySqlTransaction<'_>, c: &Checked) -> Result<Option<u32>, Fault> {
     let Some(row) = sqlx::query(
         "SELECT request_sha256 = UNHEX(SHA2(?, 256)) AS same, rows_rewritten
            FROM iam_key_rotation
@@ -316,24 +417,23 @@ async fn replayed(tx: &mut sqlx::MySqlTransaction<'_>, c: &Checked) -> Result<Op
     .bind(&c.payload)
     .bind(&c.key)
     .fetch_optional(&mut **tx)
-    .await
-    .map_err(db)?
+    .await?
     else {
         return Ok(None);
     };
-    match row.try_get::<bool, _>("same").map_err(db)? {
-        true => Ok(Some(row.try_get("rows_rewritten").map_err(db)?)),
-        false => Err(invalid(
+    match row.try_get::<bool, _>("same")? {
+        true => Ok(Some(row.try_get("rows_rewritten")?)),
+        false => Err(Fault::Refused(invalid(
             "this idempotency key was used with a different rotation; a repeated key carrying a \
              different payload is refused rather than replayed"
                 .into(),
-        )),
+        ))),
     }
 }
 
 /// The marker compare-and-swap: FAILED_PRECONDITION when the stored marker is
 /// not the one the caller named.
-async fn marker_swapped(tx: &mut sqlx::MySqlTransaction<'_>, c: &Checked) -> Result<(), Status> {
+async fn marker_swapped(tx: &mut sqlx::MySqlTransaction<'_>, c: &Checked) -> Result<(), Fault> {
     let refused = |why: &str| {
         Status::failed_precondition(format!(
             "{why}; the marker is not the one the caller expected, nothing written"
@@ -357,11 +457,9 @@ async fn marker_swapped(tx: &mut sqlx::MySqlTransaction<'_>, c: &Checked) -> Res
                 if e.as_database_error()
                     .is_some_and(|d| d.is_unique_violation()) =>
             {
-                Err(refused(
-                    "a marker is stored and the caller sent expect_absent",
-                ))
+                Err(refused("a marker is stored and the caller sent expect_absent").into())
             }
-            Err(e) => Err(db(e)),
+            Err(e) => Err(e.into()),
         };
     };
     // The singleton, found as the singleton (`marker`'s rule), locked FOR
@@ -372,17 +470,17 @@ async fn marker_swapped(tx: &mut sqlx::MySqlTransaction<'_>, c: &Checked) -> Res
           WHERE singleton = 1 FOR UPDATE",
     )
     .fetch_optional(&mut **tx)
-    .await
-    .map_err(db)?;
+    .await?;
     let Some(m) = stored else {
-        return Err(refused(
-            "no marker is stored and the caller sent expect_stored",
-        ));
+        return Err(refused("no marker is stored and the caller sent expect_stored").into());
     };
-    let version: u32 = m.try_get("derivation_version").map_err(db)?;
-    let fingerprint: Vec<u8> = m.try_get("key_fingerprint").map_err(db)?;
+    let version: u32 = m.try_get("derivation_version")?;
+    let fingerprint: Vec<u8> = m.try_get("key_fingerprint")?;
     match version == expected.derivation_version && fingerprint == expected.key_fingerprint {
         true => Ok(()),
-        false => Err(refused("the stored marker differs from expect_stored")),
+        false => Err(refused("the stored marker differs from expect_stored").into()),
     }
 }
+
+#[cfg(test)]
+mod tests;
