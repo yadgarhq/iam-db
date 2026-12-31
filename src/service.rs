@@ -54,8 +54,8 @@
 //!   after the person logs in again revokes the new credential too. The
 //!   contract states both on the request, rather than this module claiming a
 //!   replay property it does not have.
-//! - **ONE IS A STUB.** `RotateKeyIdentity` reads no field until yaadgaar 168
-//!   builds it.
+//! - **ONE KEEPS ITS OWN LEDGER.** `RotateKeyIdentity` replays from
+//!   `iam_key_rotation`, keyed on a SHA-256 of the whole request (ADR-0989).
 //!
 //! **NOTHING IS REFUSED, AND THAT IS A DECISION RATHER THAN THE OVERSIGHT
 //! CONTINUING.** `INVALID_ARGUMENT` on a key this module cannot honour is the

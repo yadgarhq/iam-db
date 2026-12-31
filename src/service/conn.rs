@@ -79,6 +79,10 @@ pub(in crate::service) enum Isolation {
     Default,
     /// READ COMMITTED for this one transaction only (ADR-0513).
     ReadCommitted,
+    /// REPEATABLE READ for this one transaction only, WHATEVER the session
+    /// default is. For a transaction whose locking reads must take GAP locks
+    /// (`RotateKeyIdentity`): READ COMMITTED takes none, so an insert passes.
+    RepeatableRead,
 }
 
 tokio::task_local! {
@@ -227,15 +231,17 @@ impl Conn {
     ) -> Result<MySqlTransaction<'_>, Status> {
         let Self { conn, armed, .. } = self;
         *armed = true;
-        if isolation == Isolation::ReadCommitted {
-            // `SET TRANSACTION` WITHOUT `SESSION` OR `GLOBAL` applies to the
-            // NEXT transaction only. That is why the statement and the
-            // transaction it configures share this connection rather than
-            // going through `pool.begin()`.
-            sqlx::query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
-                .execute(&mut **conn)
-                .await
-                .map_err(db)?;
+        // `SET TRANSACTION` WITHOUT `SESSION` OR `GLOBAL` applies to the
+        // NEXT transaction only. That is why the statement and the
+        // transaction it configures share this connection rather than
+        // going through `pool.begin()`.
+        let set = match isolation {
+            Isolation::Default => None,
+            Isolation::ReadCommitted => Some("SET TRANSACTION ISOLATION LEVEL READ COMMITTED"),
+            Isolation::RepeatableRead => Some("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"),
+        };
+        if let Some(set) = set {
+            sqlx::query(set).execute(&mut **conn).await.map_err(db)?;
         }
         between.await;
         let tx = sqlx::Acquire::begin(&mut **conn).await.map_err(db)?;
