@@ -42,6 +42,8 @@ CI_VALUES = CHART / "ci" / "values.yaml"
 KEYS = ("terminationGracePeriodSeconds", "preStopSleepSeconds")
 GUARD = '(not (kindIs "invalid" .Values.{key}))'
 NOT_WHOLE = "must be a whole number"
+# Pins the refusal to the whole-number check on one of the two keys, not any other failure.
+NOT_WHOLE_PATTERN = rf"(?:{'|'.join(KEYS)}).*{NOT_WHOLE}"
 
 
 def helm_binaries() -> dict[str, int]:
@@ -107,6 +109,17 @@ def renders_no_field(stdout: str) -> bool:
 
 
 @pytest.mark.parametrize("binary", BINARIES)
+def test_the_shipped_numbers_render_their_fields(binary):
+    """Proves `renders_no_field` can say False: the shipped, non-null values render both fields.
+
+    Without this a stub that always returns True would pass every test below.
+    """
+    result = render(binary, CHART)
+    assert result.returncode == 0, result.stderr
+    assert not renders_no_field(result.stdout), "the shipped grace and preStop values rendered no field"
+
+
+@pytest.mark.parametrize("binary", BINARIES)
 def test_a_chart_default_null_renders_no_field(binary, tmp_path):
     result = render(binary, null_shipping_chart(tmp_path))
     assert result.returncode == 0, f"helm {BINARIES[binary]} refused a chart-default null: {result.stderr}"
@@ -117,7 +130,7 @@ def test_a_chart_default_null_renders_no_field(binary, tmp_path):
 def test_the_guardless_mutant_is_refused_on_helm_3_and_renders_on_helm_4(binary, tmp_path):
     result = render(binary, null_shipping_chart(tmp_path, strip_guard=True))
     if BINARIES[binary] == 3:
-        assert result.returncode != 0 and NOT_WHOLE in result.stderr, (
+        assert result.returncode != 0 and re.search(NOT_WHOLE_PATTERN, result.stderr), (
             "helm 3 no longer keeps a chart-default null, so the guard is dead there: "
             f"{result.stderr}"
         )
