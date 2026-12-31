@@ -22,10 +22,8 @@ use std::path::PathBuf;
 use yadgar_iam_db::serve::{ServerLimits, LIMITS_CHART_KEY, LISTEN};
 
 /// Chart key, environment variable suffix, ADR-1006 default, library range.
-/// The range is `None` for `maxConnectionAgeSeconds` until the lifecycle pin
-/// carries `ServerLimits::MAX_CONNECTION_AGE_SECS` (yadgarhq/lifecycle#78,
-/// v0.4.0); its bounds are held by the literal test below, and the pin-bump PR
-/// replaces the `None` with the const.
+/// The range for `maxConnectionAgeSeconds` is
+/// `ServerLimits::MAX_CONNECTION_AGE_SECS` (yadgarhq/lifecycle#78, v0.4.0).
 fn limits() -> [(&'static str, &'static str, u64, Option<RangeInclusive<u64>>); 5] {
     [
         (
@@ -56,7 +54,7 @@ fn limits() -> [(&'static str, &'static str, u64, Option<RangeInclusive<u64>>); 
             "maxConnectionAgeSeconds",
             "MAX_CONNECTION_AGE_SECS",
             1800,
-            None,
+            Some(ServerLimits::MAX_CONNECTION_AGE_SECS),
         ),
     ]
 }
