@@ -237,7 +237,7 @@ impl IamDb {
     ) -> Result<KeyIdentityOutcome, Status> {
         presented(&r.key_fingerprint, r.derivation_version)?;
         evidence(&r.evidence_user_ids)?;
-        let key = key_of(&r.idempotency);
+        let key = key_of(&r.idempotency)?;
         let n = r.evidence_user_ids.len() as u64;
 
         let mut conn = self.acquire(deadline).await?;

@@ -5558,6 +5558,40 @@ async fn stored_marker(svc: &IamDb) -> Option<(u32, Vec<u8>)> {
 }
 
 #[tokio::test]
+async fn an_idempotency_key_wider_than_its_column_is_invalid_argument_and_records_nothing() {
+    // `iam_key_identity.idempotency_key` is VARCHAR(255), counted in
+    // characters (yaadgaar #1476 item 3). A longer key reached the INSERT and
+    // answered UNAVAILABLE under strict `sql_mode`. THE ASSERTION THAT
+    // REDDENS without the bound: the 256-character code.
+    let svc = fresh("iam_db_test_key_bound").await;
+    for (what, key) in [
+        ("256 characters", "k".repeat(256)),
+        ("256 two-byte characters", "é".repeat(256)),
+    ] {
+        let err = svc
+            .set_key_identity_as(
+                Some(IAM_CALLER),
+                Request::new(set_request(&fingerprint(1), 1, &key)),
+            )
+            .await
+            .expect_err(what);
+        assert_eq!(err.code(), tonic::Code::InvalidArgument, "{what}: {err:?}");
+        assert_eq!(stored_marker(&svc).await, None, "{what}: nothing recorded");
+    }
+    // 255 TWO-BYTE characters fit: the column counts characters, not bytes.
+    let got = svc
+        .set_key_identity_as(
+            Some(IAM_CALLER),
+            Request::new(set_request(&fingerprint(1), 1, &"é".repeat(255))),
+        )
+        .await
+        .expect("a key of 255 characters fits the column")
+        .into_inner()
+        .outcome();
+    assert_eq!(got, KeyIdentityOutcome::Recorded);
+}
+
+#[tokio::test]
 async fn a_store_with_no_marker_is_absent() {
     let svc = fresh("iam_db_test_key_absent").await;
 
