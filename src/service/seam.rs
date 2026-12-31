@@ -12,6 +12,14 @@
 
 use super::*;
 
+// WHY `pub` AND NOT `pub(crate)` (yaadgaar 1481): every twin is called by an
+// integration test under `tests/`, and a file there links this crate as an
+// EXTERNAL crate, so `pub(crate)` would not compile. No other estate crate
+// depends on `yadgar-iam-db` (the `iam` twins of the same names are `iam`'s
+// own). `#[doc(hidden)]` keeps the twins out of the public API docs: they are a
+// test seam, not an interface. No RPC reaches them except through the trait
+// methods in `handlers`.
+#[doc(hidden)]
 impl IamDb {
     /// `resolve_credential` as the named `caller`, through the gate in `caller::admitted`.
     pub async fn resolve_credential_as(
