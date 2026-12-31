@@ -416,7 +416,7 @@ impl IamDb {
         conn::store_work(self.find_user(r, deadline, &rid, call)).await
     }
 
-    /// `rotate_key_identity` as the named `caller`: a stub until yaadgaar 168.
+    /// `rotate_key_identity` as the named `caller`, through the gate in `caller::admitted`.
     pub async fn rotate_key_identity_as(
         &self,
         caller: Option<&str>,
@@ -429,9 +429,9 @@ impl IamDb {
             tel(request_id_of(&req), ""),
         );
         let call = admitted(caller, call)?;
-        let refusal = Status::unimplemented("RotateKeyIdentity is not built yet");
-        call.fail(label(&refusal));
-        Err(refusal)
+        let deadline = Deadline::of(&req);
+        let r = req.into_inner();
+        conn::store_work(self.rotate_markers(r, deadline, call)).await
     }
 
     /// `record_auth_failure` as the named `caller`, through the gate in `caller::admitted`.

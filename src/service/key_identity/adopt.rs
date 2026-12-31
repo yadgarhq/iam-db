@@ -111,11 +111,6 @@ fn evidence(ids: &[String]) -> Result<(), Status> {
     }
 }
 
-/// The key under which two ids name the same `iam_user` row: see [`evidence`].
-fn same_row(id: &str) -> String {
-    id.trim_end_matches(' ').to_lowercase()
-}
-
 impl IamDb {
     /// The key-bearing columns of `iam_user`, [`OLDEST_FIRST`], paged by
     /// keyset. It consults no marker and refuses nothing about the store: an

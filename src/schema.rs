@@ -17,6 +17,8 @@
 
 use yadgar_store::migrate::{Migration, MigrationError, MigrationSet};
 
+/// Migration 23, the D9 ledger of `RotateKeyIdentity` (ADR-0989).
+mod key_rotation;
 /// Migration 22, the authentication outbox (D94, ADR-1697).
 mod outbox;
 /// Migrations 8 to 13, which create what is DECIDED about an identity rather
@@ -53,6 +55,7 @@ pub fn migrations() -> Result<MigrationSet, MigrationError> {
         team::team_sync_lock(),
         team::seed_team_sync_lock(),
         outbox::auth_outbox(),
+        key_rotation::key_rotation(),
     ])
 }
 

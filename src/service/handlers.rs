@@ -20,8 +20,8 @@
 //! `identity` creates and finds a person, and refuses the retired team verbs; `team`
 //! applies the declared team set (`SyncTeams`); `policy`
 //! sets what applies to a person; `enrolment` mints and spends; `setting`
-//! writes the inheritable ones. `RotateKeyIdentity` is a stub that answers
-//! `UNIMPLEMENTED` in `seam` and has no operation module yet.
+//! writes the inheritable ones. `key_identity` records, adopts and rotates the
+//! key-identity marker.
 
 use super::*;
 

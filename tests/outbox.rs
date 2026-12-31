@@ -217,9 +217,15 @@ async fn an_empty_database_boots_with_the_outbox_table_and_its_checks() {
 
 #[test]
 fn the_outbox_migration_is_appended_after_the_last_one_at_the_base() {
+    // 22 follows 21, the last migration at the base. Later migrations (23,
+    // `create_key_rotation`) come after it; `migrations_frozen` pins the set.
     let set = schema::migrations().expect("set");
     let versions = set.versions();
-    assert_eq!(versions.last(), Some(&22));
+    let at = versions
+        .iter()
+        .position(|v| *v == 22)
+        .expect("migration 22");
+    assert_eq!(versions[at - 1], 21);
     let last = set.pending_after(21).next().expect("migration 22");
     assert_eq!(last.name, "create_auth_outbox");
 }

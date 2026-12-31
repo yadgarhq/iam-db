@@ -39,6 +39,15 @@
 use super::*;
 
 mod adopt;
+mod rotate;
+
+/// The key under which two ids name the same `iam_user` row, as the column
+/// judges it: `utf8mb4_uca1400_ai_ci` is case-insensitive and PAD SPACE.
+/// `adopt`'s `evidence` states the whole argument; `rotate` judges duplicate
+/// and covered ids by the same key.
+fn same_row(id: &str) -> String {
+    id.trim_end_matches(' ').to_lowercase()
+}
 
 /// `iam_key_identity.key_fingerprint` is `VARBINARY(255)`, counted in BYTES.
 const MAX_KEY_FINGERPRINT: usize = 255;

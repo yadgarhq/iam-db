@@ -15,7 +15,7 @@
 
 use yadgar_iam_db::schema;
 
-const FROZEN: [(u64, &str, &str); 22] = [
+const FROZEN: [(u64, &str, &str); 23] = [
     (
         1,
         "create_user",
@@ -125,6 +125,11 @@ const FROZEN: [(u64, &str, &str); 22] = [
         22,
         "create_auth_outbox",
         "7ff7c4380243ce3b608a53f0b2ee3dead7676e8fded2644f7e1881a3fc6755d3",
+    ),
+    (
+        23,
+        "create_key_rotation",
+        "92579de109b87ea0ef4065266d24d9a5623e3ef6e4208811e9cf34301e274ee1",
     ),
 ];
 
