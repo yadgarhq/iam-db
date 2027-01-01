@@ -272,16 +272,6 @@ async fn a_fault_in_a_row_is_invalid_argument_and_writes_nothing() {
             "duplicate user_id",
             with(&|r| r[1].user_id = r[0].user_id.clone()),
         ),
-        // The column compares case-insensitively and ignores trailing spaces,
-        // so these name the same row too.
-        (
-            "duplicate user_id by case",
-            with(&|r| r[1].user_id = r[0].user_id.to_uppercase()),
-        ),
-        (
-            "duplicate user_id by pad",
-            with(&|r| r[1].user_id = format!("{} ", r[0].user_id)),
-        ),
         (
             "empty expect_external_id_ciphertext",
             with(&|r| r[0].expect_external_id_ciphertext.clear()),
@@ -526,6 +516,58 @@ async fn a_row_missing_from_rows_is_aborted() {
     rows.pop();
     let req = request(stored(&K1), &K2, rows, "");
     refuse_all(&svc, vec![("row missing", req)], Code::Aborted).await;
+}
+
+/// `iam_user.id` compares byte for byte (migration 24), so an id in another
+/// case, or with a trailing space, is ANOTHER id. As a second row beside the
+/// stored id it is no duplicate (INVALID_ARGUMENT would judge it by a fold the
+/// column no longer makes); it names no row, so the rows are not the rows the
+/// caller read. As the only row, the same: under the old collation the fold in
+/// Rust covered it and the UPDATE matched it.
+#[tokio::test]
+async fn a_case_or_space_variant_of_a_stored_id_is_aborted_and_writes_nothing() {
+    let svc = fresh("iam_db_rot_ab_variant").await;
+    record(&svc, &K1).await;
+    person(&svc, 1).await;
+    person(&svc, 2).await;
+    let rows = rows_for(&svc).await;
+    let with = |edit: &dyn Fn(&mut Vec<KeyRotationRow>)| {
+        let mut r = rows.clone();
+        edit(&mut r);
+        request(stored(&K1), &K2, r, "")
+    };
+    let cases: Vec<(&str, RotateKeyIdentityRequest)> = vec![
+        (
+            "a second row naming the first by case",
+            with(&|r| r[1].user_id = r[0].user_id.to_uppercase()),
+        ),
+        (
+            "a second row naming the first with a pad",
+            with(&|r| r[1].user_id = format!("{} ", r[0].user_id)),
+        ),
+    ];
+    refuse_all(&svc, cases, Code::Aborted).await;
+
+    let svc = fresh("iam_db_rot_ab_variant_only").await;
+    record(&svc, &K1).await;
+    person(&svc, 1).await;
+    let rows = rows_for(&svc).await;
+    let with = |edit: &dyn Fn(&mut Vec<KeyRotationRow>)| {
+        let mut r = rows.clone();
+        edit(&mut r);
+        request(stored(&K1), &K2, r, "")
+    };
+    let cases: Vec<(&str, RotateKeyIdentityRequest)> = vec![
+        (
+            "the only row by case",
+            with(&|r| r[0].user_id = r[0].user_id.to_uppercase()),
+        ),
+        (
+            "the only row with a pad",
+            with(&|r| r[0].user_id = format!("{} ", r[0].user_id)),
+        ),
+    ];
+    refuse_all(&svc, cases, Code::Aborted).await;
 }
 
 #[tokio::test]

@@ -492,11 +492,12 @@ async fn the_oldest_rows_are_chosen_by_creation_and_not_by_id() {
 }
 
 #[tokio::test]
-async fn ids_equal_under_the_column_collation_are_a_duplicate() {
-    // `iam_user.id` compares under `utf8mb4_uca1400_ai_ci`: case-insensitive
-    // and PAD SPACE. Two ids that differ only in case or in trailing spaces
-    // are ONE row to the predicate, so they are a duplicate in the request,
-    // INVALID_ARGUMENT, and not a statement about the store.
+async fn a_case_or_space_variant_of_an_id_is_another_id() {
+    // `iam_user.id` compares under `utf8mb4_nopad_bin` (migration 24): byte
+    // for byte. An id in another case, or with trailing spaces, is ANOTHER id:
+    // not a duplicate of the stored one (INVALID_ARGUMENT would be the request
+    // judged by a fold the column no longer makes), and not evidence for the
+    // stored row. It names no row, so the evidence is not the oldest rows.
     let svc = fresh("iam_db_adopt_collation_dup").await;
     let ids = people(&svc, 2).await;
     for evidence in [
@@ -505,8 +506,26 @@ async fn ids_equal_under_the_column_collation_are_a_duplicate() {
     ] {
         refused(
             adopt(&svc, adopt_request(&fingerprint(1), 1, &evidence, "")).await,
-            Code::InvalidArgument,
-            "a duplicate under the column's collation",
+            Code::FailedPrecondition,
+            "a variant id names no row",
+        );
+    }
+    assert_eq!(stored_marker(&svc).await, None);
+}
+
+#[tokio::test]
+async fn a_variant_of_the_only_id_is_no_evidence() {
+    // The store holds one row. Its id in another case, or with a trailing
+    // space, is not that row, so it is not the oldest row and nothing is
+    // recorded. Under the old collation the predicate matched it and recorded
+    // a marker on evidence that named no row byte for byte.
+    let svc = fresh("iam_db_adopt_variant_only").await;
+    let ids = people(&svc, 1).await;
+    for variant in [ids[0].to_uppercase(), format!("{} ", ids[0])] {
+        refused(
+            adopt(&svc, adopt_request(&fingerprint(1), 1, &[variant], "")).await,
+            Code::FailedPrecondition,
+            "a variant id is no evidence",
         );
     }
     assert_eq!(stored_marker(&svc).await, None);

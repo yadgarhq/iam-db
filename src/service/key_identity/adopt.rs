@@ -83,15 +83,13 @@ impl Position {
 /// there — but as FAILED_PRECONDITION, a statement about the store, when the
 /// fault is in the request.
 ///
-/// **A DUPLICATE IS JUDGED AS THE COLUMN JUDGES IT**, not byte for byte.
-/// `iam_user.id` compares under `utf8mb4_uca1400_ai_ci`: case-insensitive, and
-/// PAD SPACE, so trailing U+0020 is ignored and leading spaces are not. Two ids
-/// differing only so are one row to the predicate, and byte-exact here would
-/// pass them on to a FAILED_PRECONDITION. [`same_row`] folds those two.
-/// ACCENT-INSENSITIVITY IS NOT EMULATED: a pair equal only by accent holds a
-/// non-ASCII id, every id this store writes is `yadgar:user:` and a uuidv7,
-/// so it still names no row and is refused FAILED_PRECONDITION with nothing
-/// written.
+/// **A DUPLICATE IS JUDGED AS THE COLUMN JUDGES IT: BYTE FOR BYTE.**
+/// `iam_user.id` compares under `utf8mb4_nopad_bin` (migration 24, ADR-1808),
+/// so an id in another case or with a trailing space is ANOTHER id, to the
+/// predicate and here alike. It is no duplicate; it names no row, and the
+/// predicate refuses it FAILED_PRECONDITION with nothing written. Folding
+/// here, as this did while the column was `utf8mb4_uca1400_ai_ci`, would
+/// refuse as a malformed request what the store reads as a wrong one.
 fn evidence(ids: &[String]) -> Result<(), Status> {
     if ids.is_empty() {
         return Err(Status::invalid_argument(
@@ -105,7 +103,7 @@ fn evidence(ids: &[String]) -> Result<(), Status> {
         ));
     }
     let mut seen = HashSet::with_capacity(ids.len());
-    match ids.iter().all(|id| seen.insert(same_row(id))) {
+    match ids.iter().all(|id| seen.insert(id.as_str())) {
         true => Ok(()),
         false => Err(Status::invalid_argument("evidence_user_ids repeats an id")),
     }
