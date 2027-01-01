@@ -56,8 +56,6 @@
 //! it; `tests/assembly.rs` holds the claim only this repository can make — that
 //! an `iam-db` configured this way reads exactly these files.
 
-use std::path::Path;
-
 pub use yadgar_lifecycle::rotate::{
     watch, Configuration, File, Inputs, Material, Presented, Schedule, ScheduleError,
     CERTIFICATE_NOT_AFTER, WATCHED_FILES_UNREADABLE,
@@ -67,6 +65,8 @@ pub use yadgar_lifecycle::rotate::{
 // (actions v1.34.0) pairs the `ADR-0523-LIBRARY-WATCHED` marker on
 // `watch_set` with a production `use` of exactly this path.
 use yadgar_lifecycle::serve_tls::ServerTls;
+use yadgar_store::credentials::CredentialSource;
+use yadgar_store::pool::PoolConfig;
 
 /// The rotation schedule, refused with its cause chain (ledger 590, 733).
 ///
@@ -92,10 +92,11 @@ use crate::service::SERVICE;
 /// Everything this deployment read at boot, hashed as it was read.
 ///
 /// **A CLEARTEXT `iam-db` STILL WATCHES SOMETHING**, which is why the password
-/// is a `&Path` rather than an `Option`: the listener's TLS is opt-in and off by
-/// default, but the database password is read on every boot there is. A watch
-/// set that admitted only TLS files would be EMPTY in the deployment this estate
-/// actually runs today, and an empty set means no watch at all.
+/// is a `&CredentialSource` rather than an `Option`: the listener's TLS is
+/// opt-in and off by default, but the database password is read on every boot
+/// there is. A watch set that admitted only TLS files would be EMPTY in the
+/// deployment this estate actually runs today, and an empty set means no watch
+/// at all.
 ///
 /// **THE LIST IS THE ASSERTION.** It used to be a run of builder calls in
 /// `main.rs`, in every service that had a watcher, where no test could reach
@@ -122,9 +123,22 @@ use crate::service::SERVICE;
 // ADR-0523-LIBRARY-WATCHED: yadgar_lifecycle::serve_tls::ServerTls
 pub fn watch_set(
     listener: Option<&ServerTls>,
-    db_password: &Path,
-    db_ssl_ca: Option<&Path>,
+    credential: &CredentialSource,
+    pool: &PoolConfig,
     config: &Configuration,
 ) -> Inputs {
-    Inputs::of(SERVICE, &[&listener, &db_password, &db_ssl_ca, config])
+    // THE STORE'S FILES COME FROM THE STORE (yaadgaar 274). `yadgar-store`
+    // reads the password and the engine's CA inside the library, so it reports
+    // them (`watched_files`) and they are folded in with `Inputs::also`, the
+    // same call a `&Path` material reaches through `Inputs::take`. Order is
+    // unchanged: listener, password, CA, configuration document. A closure
+    // calling `.also(`, not the path `Inputs::also`: a `.also(` call is the
+    // evidence the ADR-0523 gate reads for a paths library.
+    let inputs = Inputs::of(SERVICE, &[&listener]);
+    credential
+        .watched_files()
+        .into_iter()
+        .chain(pool.watched_files())
+        .fold(inputs, |inputs, path| inputs.also(path))
+        .take(config)
 }
