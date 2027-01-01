@@ -207,6 +207,16 @@ impl IamDb {
         deadline: Deadline,
         call: Call,
     ) -> Result<Response<ListCredentialsResponse>, Status> {
+        // ADR-1921, stated on ListCredentialsRequest.user_id since proto
+        // v21.0.0: THE USER IS REQUIRED, refused before any statement runs. An
+        // unknown or deleted user is not refused: the JOIN below answers an
+        // empty page, never NOT_FOUND, so this read is no existence oracle.
+        if r.user_id.is_empty() {
+            let refusal = Status::invalid_argument("user_id is required");
+            call.fail(label(&refusal));
+            return Err(refusal);
+        }
+
         let page_size = match r.page_size {
             n if n <= 0 => DEFAULT_PAGE_SIZE,
             n => n.min(MAX_PAGE_SIZE),
