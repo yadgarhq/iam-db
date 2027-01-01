@@ -2736,7 +2736,7 @@ dependencies = [
 [[package]]
 name = "yadgar-lifecycle"
 version = "0.1.0"
-source = "git+https://github.com/yadgarhq/lifecycle.git?tag=v0.5.6#33c4852a80745f01738a8ead6e1fb09f93ea6563"
+source = "git+https://github.com/yadgarhq/lifecycle.git?tag=v0.5.9#6bbb6ec8db00d91318a1619fb9b5af267ac0f7e1"
 dependencies = [
  "metrics",
  "rustls",

@@ -22,7 +22,7 @@ CI_VALUES = CHART / "ci" / "values.yaml"
 # Chart key, variable, shipped value (ADR-1006), library minimum, library maximum.
 LIMITS = [
     pytest.param("maxConcurrentStreams", "LISTEN_MAX_CONCURRENT_STREAMS", "256", 1, 10000, id="streams"),
-    pytest.param("keepaliveIntervalSeconds", "LISTEN_KEEPALIVE_INTERVAL_SECS", "30", 1, 3600, id="interval"),
+    pytest.param("keepaliveIntervalSeconds", "LISTEN_KEEPALIVE_INTERVAL_SECS", "30", 2, 3600, id="interval"),
     pytest.param("keepaliveTimeoutSeconds", "LISTEN_KEEPALIVE_TIMEOUT_SECS", "10", 1, 600, id="timeout"),
     pytest.param("maxHeaderListBytes", "LISTEN_MAX_HEADER_LIST_BYTES", "16384", 1024, 1048576, id="header"),
     pytest.param("maxConnectionAgeSeconds", "LISTEN_MAX_CONNECTION_AGE_SECS", "1800", 1, 86400, id="age"),

@@ -123,7 +123,7 @@ server:
     # Concurrent HTTP/2 streams one connection may open. Range 1..10000.
     # Rendered as LISTEN_MAX_CONCURRENT_STREAMS.
     maxConcurrentStreams: 256
-    # How often an idle connection is PINGed. Range 1..3600.
+    # How often an idle connection is PINGed. Range 2..3600.
     # Rendered as LISTEN_KEEPALIVE_INTERVAL_SECS.
     keepaliveIntervalSeconds: 30
     # How long a PING may go unanswered before the connection is closed.

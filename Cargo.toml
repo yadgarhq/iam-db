@@ -98,7 +98,7 @@ metrics = "0.25"
 # in v0.2.23. It reads the common name off the verified client leaf, and the
 # caller gate on every `IamDbService` verb compares that name with
 # `iam-caller`. The step past v0.2.23 adds only a tokio patch bump.
-yadgar-lifecycle = { git = "https://github.com/yadgarhq/lifecycle.git", tag = "v0.5.6", features = [
+yadgar-lifecycle = { git = "https://github.com/yadgarhq/lifecycle.git", tag = "v0.5.9", features = [
   "serve-tls",
 ] }
 # A NORMAL DEPENDENCY NOW, no longer dev-only (ADR-1019, yaadgaar #337).

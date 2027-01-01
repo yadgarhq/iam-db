@@ -45,9 +45,9 @@
             },
             "keepaliveIntervalSeconds": {
               "type": "integer",
-              "minimum": 1,
+              "minimum": 2,
               "maximum": 3600,
-              "description": "How often an idle connection is PINGed. Rendered as LISTEN_KEEPALIVE_INTERVAL_SECS and read with no fallback (ADR-1006, ADR-0569). Range 1..3600 is the yadgar-lifecycle `ServerLimits` range; tests/chart_server_limits.rs pins it. Default in values.yaml per ADR-1006."
+              "description": "How often an idle connection is PINGed. Rendered as LISTEN_KEEPALIVE_INTERVAL_SECS and read with no fallback (ADR-1006, ADR-0569). Range 2..3600 is the yadgar-lifecycle `ServerLimits` range; tests/chart_server_limits.rs pins it. Default in values.yaml per ADR-1006."
             },
             "keepaliveTimeoutSeconds": {
               "type": "integer",
