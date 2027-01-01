@@ -214,6 +214,19 @@ fn user() -> Migration {
         // text column under a case-insensitive collation makes two different
         // hashes compare equal, which is a wrong answer rather than a slow
         // one.
+        //
+        // `owner_user_id`, `team_id` AND `visibility` ARE RESERVED AND UNUSED
+        // (D12, yaadgaar 172, ruled 2026-11-07, option (a)). An iam principal
+        // is not a D12 user-facing entity, so no handler writes or reads these
+        // three columns and nothing enforces a PRIVATE/TEAM/ORG ladder on a
+        // user row. They stay because dropping them is a migration with no
+        // benefit. Do NOT build a user-read RPC on them as if they were
+        // enforced: any such RPC needs its own ruling on who sees which users.
+        // (`team_id` on `iam_team_member` is a different column and is live.)
+        //
+        // THIS NOTE IS A COMMENT ON PURPOSE, OUTSIDE THE `sql:` LITERAL: the
+        // boot check hashes that literal's bytes, so an edit inside it would
+        // change migration 1's checksum and stop every deployed store booting.
         sql: "CREATE TABLE iam_user (
                   id                       VARCHAR(96)  NOT NULL PRIMARY KEY,
                   version                  BIGINT UNSIGNED NOT NULL DEFAULT 1,
