@@ -808,6 +808,10 @@ message RevokeAllCredentialsResponse {
 // row this returns. The tombstones stay in the store — D26 keeps "which
 // credential was used" answerable — and are simply not this RPC's answer.
 message ListCredentialsRequest {
+  // REQUIRED. An empty user_id is refused with INVALID_ARGUMENT naming
+  // `user_id`, before any statement runs (ADR-1921). A user_id that names no
+  // user, or a deleted user, is not refused: the answer is OK with an empty
+  // page, never NOT_FOUND, so this read is no existence oracle.
   string user_id = 1;
   int32 page_size = 2;
   string page_token = 3;
@@ -1608,12 +1612,20 @@ message GetKeyIdentityResponse {
 // differently on them.
 //
 // NO `unverified_actor`, AND UNLIKE SetPassword ABOVE THE EXCLUSION IS NOT
-// ARGUABLE. Every other writing arm on this boundary carries the field because
+// ARGUABLE. The writing arms that record an actor carry the field because
 // a person somewhere asked for the write and the audit record should say who.
 // Nobody asks for this one: `iam` calls it from its own startup task, against
 // its own key material, with no request in flight and no gateway involved.
 // There is no actor to record, and a field for one would invite an
 // implementation to put something in it.
+//
+// IT IS NOT THE ONLY WRITING ARM WITHOUT THE FIELD. The two other writing arms
+// in the key-identity family carry none either: AdoptKeyIdentity and
+// RotateKeyIdentity. `iam` calls AdoptKeyIdentity on its own proof, with no
+// gateway involved; an operator starts the RotateKeyIdentity Job against this
+// service directly.
+// GetKeyIdentity and ListKeyIdentityEvidence are reads and write nothing, so
+// the question does not arise for them.
 message SetKeyIdentityRequest {
   // D9's key. THE PAYLOAD FOR THE COMPARISON IS `key_fingerprint` AND
   // `derivation_version`, the other two fields of this message —

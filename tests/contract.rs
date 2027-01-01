@@ -2631,6 +2631,65 @@ async fn promoting_an_unknown_user_is_not_found_but_re_asserting_a_flag_is_not()
 }
 
 #[tokio::test]
+async fn listing_the_credentials_of_no_user_is_refused_before_the_store() {
+    // ADR-1921, stated in proto v21.0.0 on ListCredentialsRequest.user_id: an
+    // empty user_id is INVALID_ARGUMENT naming `user_id`, before any statement
+    // runs. It used to bind `c.user_id = ''` and answer OK with an empty page.
+    //
+    // NO DATABASE. The pool is lazy and aimed at a port nothing listens on, so
+    // a request that reached the store would come back UNAVAILABLE, not
+    // INVALID_ARGUMENT.
+    //
+    // MUTATION THIS CATCHES: deleting the empty-user_id refusal from
+    // `credential_page`.
+    let pool = sqlx::mysql::MySqlPoolOptions::new()
+        .acquire_timeout(std::time::Duration::from_millis(300))
+        .connect_lazy("mysql://gate:gate@127.0.0.1:1/gate")
+        .expect("a lazy pool");
+    let svc = IamDb::new(pool);
+
+    let err = svc
+        .list_credentials_as(
+            Some(IAM_CALLER),
+            Request::new(ListCredentialsRequest::default()),
+        )
+        .await
+        .expect_err("an empty user_id must be refused");
+
+    assert_eq!(err.code(), tonic::Code::InvalidArgument);
+    assert!(
+        err.message().contains("user_id"),
+        "the refusal must name the field: {}",
+        err.message()
+    );
+}
+
+#[tokio::test]
+async fn listing_the_credentials_of_an_unknown_user_is_an_empty_page() {
+    // ADR-1921: an unknown but well-formed user_id is NOT refused. The answer
+    // is OK with an empty page, never NOT_FOUND, so this read is no existence
+    // oracle.
+    //
+    // MUTATION THIS CATCHES: answering NOT_FOUND when no user matches.
+    let svc = fresh("iam_db_test_list_unknown").await;
+    seed(&svc, &[58u8; 32], &[58u8; 32]).await;
+
+    let page = svc
+        .list_credentials_as(
+            Some(IAM_CALLER),
+            Request::new(ListCredentialsRequest {
+                user_id: "yadgar:user:never-existed".into(),
+                ..Default::default()
+            }),
+        )
+        .await
+        .expect("an unknown user is an empty page, not an error")
+        .into_inner();
+    assert!(page.credentials.is_empty());
+    assert!(page.next_page_token.is_empty());
+}
+
+#[tokio::test]
 async fn a_removed_persons_credentials_stop_being_listed() {
     // MUTATION THIS CATCHES: dropping the JOIN's `u.deleted_at IS NULL` from
     // ListCredentials. Every other read on this boundary carries that clause;
