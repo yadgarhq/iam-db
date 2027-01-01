@@ -5,6 +5,8 @@
 //! the 500-line ceiling with the epoch check.
 
 use super::*;
+use yadgar_telemetry::grpc::store_refusal::refuse;
+use yadgar_telemetry::pb::yadgar::common::v1::StoreRefusalReason;
 
 /// The statement this handler always ran, for a request with no
 /// `expected_credential_epoch`.
@@ -160,9 +162,17 @@ impl IamDb {
 /// committed after the caller read the epoch. It is terminal whatever the
 /// fall-through says for [`UNCHECKED`] — answering OK would hand back an id for
 /// a row that was never written.
+///
+/// It carries the internal store reason VERSION_MOVED (yaadgaar 154): the
+/// compare-and-set on `iam_user.credential_epoch` missed, which is a moved
+/// version. `iam` reads it for its log and counter and strips it; the code and
+/// the words are unchanged.
 fn stale(call: Call) -> Status {
-    let refusal =
-        Status::failed_precondition("the account changed since this credential was asked for");
+    let refusal = refuse(
+        tonic::Code::FailedPrecondition,
+        StoreRefusalReason::VersionMoved,
+        "the account changed since this credential was asked for",
+    );
     call.fail(label(&refusal));
     refusal
 }

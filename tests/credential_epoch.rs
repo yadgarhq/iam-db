@@ -22,6 +22,8 @@ use db::*;
 use tonic::{Code, Request};
 use yadgar_iam_db::pb::yadgar::iamdb::v1::*;
 use yadgar_iam_db::service::IAM_CALLER;
+use yadgar_telemetry::grpc::store_refusal::reason_of;
+use yadgar_telemetry::pb::yadgar::common::v1::StoreRefusalReason;
 
 /// A person with a password, under blind index `[blind; 32]`.
 async fn with_password(svc: &yadgar_iam_db::service::IamDb, blind: u8) -> String {
@@ -30,12 +32,42 @@ async fn with_password(svc: &yadgar_iam_db::service::IamDb, blind: u8) -> String
     user_id
 }
 
+/// Every refused mint below is refused for one cause, the epoch moved, and
+/// says so in the internal store reason (yaadgaar 154): `iam` reads it for its
+/// log and counter. The code and the message are what they were.
 fn refused_as_stale(got: Result<String, tonic::Status>, what: &str) {
     let err = got.expect_err(what);
     assert_eq!(
         err.code(),
         Code::FailedPrecondition,
         "a mint whose epoch moved must be FAILED_PRECONDITION, got {err:?}"
+    );
+    assert_eq!(
+        err.message(),
+        "the account changed since this credential was asked for"
+    );
+    assert_eq!(
+        reason_of(&err),
+        StoreRefusalReason::VersionMoved,
+        "a moved epoch is a moved version: {err:?}"
+    );
+}
+
+/// The acceptance name for yaadgaar 154. A moved epoch is the store's
+/// compare-and-set on `iam_user.credential_epoch` missing, so its reason is
+/// VERSION_MOVED.
+///
+/// Catches: `stale` built without the detail, or with another reason.
+#[tokio::test]
+async fn a_stale_mint_carries_version_moved_reason() {
+    let svc = fresh("iam_db_epoch_reason").await;
+    let user_id = with_password(&svc, 91).await;
+    let read = password_hash(&svc, 91).await;
+    set_password(&svc, &user_id, OTHER_HASH).await;
+
+    refused_as_stale(
+        mint(&svc, &user_id, 92, Some(read.credential_epoch)).await,
+        "a mint under a moved epoch is refused",
     );
 }
 
