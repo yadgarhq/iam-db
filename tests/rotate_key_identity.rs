@@ -138,6 +138,37 @@ async fn empty_rows_under_expect_absent_is_invalid_argument_and_records_nothing(
 }
 
 #[tokio::test]
+async fn empty_rows_under_a_wrong_expect_stored_is_failed_precondition_and_keeps_the_marker() {
+    // yaadgaar #675: with no rows the marker compare-and-swap is the WHOLE
+    // check, so it must still refuse a marker that is not the stored one.
+    // Every other mismatch test sends rows. MUTATION THAT REDDENS only this
+    // test: the marker compare answering true whenever `rows` is empty.
+    let svc = fresh("iam_db_rot_675_wrong").await;
+    record(&svc, &K1).await;
+    let other = Key {
+        version: K1.version,
+        fingerprint: vec![0x33; 32],
+    };
+
+    refuse_all(
+        &svc,
+        vec![
+            (
+                "other fingerprint, empty rows",
+                request(stored(&other), &K2, Vec::new(), "rot-675w"),
+            ),
+            (
+                "other fingerprint, empty rows, no key",
+                request(stored(&other), &K2, Vec::new(), ""),
+            ),
+        ],
+        Code::FailedPrecondition,
+    )
+    .await;
+    assert_eq!(stored_marker(&svc).await, Some(K1.pair()), "k1 kept");
+}
+
+#[tokio::test]
 async fn empty_rows_under_expect_stored_against_a_populated_store_is_aborted() {
     let svc = fresh("iam_db_rot_675_rows").await;
     record(&svc, &K1).await;
