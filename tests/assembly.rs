@@ -45,6 +45,8 @@ use rcgen::{
 
 use yadgar_iam_db::rotate::{self, Configuration, Presented};
 use yadgar_iam_db::serve::{self, ServerTls};
+use yadgar_store::credentials::CredentialSource;
+use yadgar_store::pool::{MySqlSslMode, PoolConfig};
 
 /// The leaf's expiry, and the issuing authority's — DELIBERATELY DIFFERENT and
 /// deliberately a decade apart. cert-manager writes the leaf first and the chain
@@ -94,6 +96,64 @@ fn unique_name(prefix: &str) -> String {
 /// (ledger 710, and ledger 681 for the sibling in `tests/serve_tls.rs`).
 /// Cross-thread readings of `SystemTime::now()` repeat constantly; same-thread
 /// ones do not, which is why only a threaded assertion can see it.
+/// THE CREDENTIAL AS `main.rs` BUILDS IT: `DB_PASSWORD_FILE` named in the mount,
+/// resolved through `yadgar-store`. The watch set takes the source itself, so
+/// the file it watches is the one the store reports reading
+/// (`CredentialSource::watched_files`, yaadgaar 274), not a path copied beside it.
+fn secret_file(mount: &Mount) -> CredentialSource {
+    CredentialSource::SecretFile(mount.at("password"))
+}
+
+/// A pool configuration whose only member that matters here is `ssl_ca`:
+/// `PoolConfig::watched_files` reports it exactly when sqlx reads it. The other
+/// fields are never read by the watch set.
+fn pool(ssl_ca: Option<PathBuf>) -> PoolConfig {
+    PoolConfig {
+        host: "mariadb".into(),
+        port: 3306,
+        database: "fixture".into(),
+        username: "fixture".into(),
+        max_connections: 10,
+        replicas: 2,
+        engine_max_connections: 151,
+        operator_reserve: 5,
+        acquire_timeout: std::time::Duration::from_secs(7),
+        idle_timeout: std::time::Duration::from_secs(120),
+        max_lifetime: std::time::Duration::from_secs(900),
+        ssl_mode: MySqlSslMode::VerifyIdentity,
+        ssl_ca,
+    }
+}
+
+/// THE STORE'S READ SET IS FOLDED IN WHOLE (yaadgaar 274). `yadgar-store` reads
+/// the password and the engine's CA at boot, inside the library, where the
+/// ADR-0523 gate cannot see the read. Every path its `watched_files()` reports
+/// must be in the set; a `watch_set` that dropped either accessor would watch a
+/// file list that no longer matches what the store read.
+#[test]
+fn every_file_the_store_read_at_boot_is_watched() {
+    let mount = mount();
+    let config = configuration(&schedule_document());
+    let credential = secret_file(&mount);
+    let pool = pool(Some(mount.at("db-ca.pem")));
+
+    let inputs = rotate::watch_set(None, &credential, &pool, &config);
+
+    let store_reads: Vec<&Path> = credential
+        .watched_files()
+        .into_iter()
+        .chain(pool.watched_files())
+        .collect();
+    assert_eq!(store_reads.len(), 2, "the password and the engine CA");
+    for path in store_reads {
+        assert!(
+            inputs.watched().contains(&path),
+            "{} was read at boot by yadgar-store and is not watched",
+            path.display()
+        );
+    }
+}
+
 #[test]
 fn concurrent_names_are_all_distinct() {
     const THREADS: usize = 16;
@@ -266,8 +326,8 @@ fn a_fully_configured_iam_db_watches_every_file_it_read() {
 
     let inputs = rotate::watch_set(
         Some(&listener),
-        &mount.at("password"),
-        Some(&mount.at("db-ca.pem")),
+        &secret_file(&mount),
+        &pool(Some(mount.at("db-ca.pem"))),
         &config,
     );
 
@@ -306,7 +366,7 @@ fn the_private_key_is_watched_beside_its_certificate() {
     let listener = listener(&mount);
     let config = configuration(&schedule_document());
 
-    let inputs = rotate::watch_set(Some(&listener), &mount.at("password"), None, &config);
+    let inputs = rotate::watch_set(Some(&listener), &secret_file(&mount), &pool(None), &config);
 
     assert!(watched(&inputs).contains(&"tls-key.pem".to_string()));
     assert!(watched(&inputs).contains(&"tls.pem".to_string()));
@@ -323,7 +383,7 @@ fn the_client_ca_is_watched_exactly_when_a_verifying_mode_reads_it() {
 
     for (mode, want) in [("required", true), ("optional", true), ("off", false)] {
         let listener = listener_with(&mount, mode);
-        let inputs = rotate::watch_set(Some(&listener), &mount.at("password"), None, &config);
+        let inputs = rotate::watch_set(Some(&listener), &secret_file(&mount), &pool(None), &config);
         assert_eq!(
             watched(&inputs).contains(&"client-ca.pem".to_string()),
             want,
@@ -341,7 +401,7 @@ fn the_leaf_is_what_the_expiry_gauge_would_carry_and_never_the_issuer() {
     let listener = listener(&mount);
     let config = configuration(&schedule_document());
 
-    let inputs = rotate::watch_set(Some(&listener), &mount.at("password"), None, &config);
+    let inputs = rotate::watch_set(Some(&listener), &secret_file(&mount), &pool(None), &config);
 
     assert_eq!(
         inputs.not_after(Presented::Serving),
@@ -363,7 +423,7 @@ fn a_cleartext_iam_db_still_watches_its_database_password() {
     let mount = mount();
     let config = configuration(&schedule_document());
 
-    let inputs = rotate::watch_set(None, &mount.at("password"), None, &config);
+    let inputs = rotate::watch_set(None, &secret_file(&mount), &pool(None), &config);
 
     assert_eq!(watched(&inputs), vec!["password", "shared.yaml"]);
     assert!(
@@ -382,11 +442,11 @@ fn an_unconfigured_engine_authority_contributes_nothing_rather_than_a_missing_fi
 
     let with = rotate::watch_set(
         None,
-        &mount.at("password"),
-        Some(&mount.at("db-ca.pem")),
+        &secret_file(&mount),
+        &pool(Some(mount.at("db-ca.pem"))),
         &config,
     );
-    let without = rotate::watch_set(None, &mount.at("password"), None, &config);
+    let without = rotate::watch_set(None, &secret_file(&mount), &pool(None), &config);
 
     assert_eq!(watched(&with), vec!["db-ca.pem", "password", "shared.yaml"]);
     assert_eq!(watched(&without), vec!["password", "shared.yaml"]);

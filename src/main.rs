@@ -200,11 +200,11 @@ async fn probe_engine(
 /// where it would otherwise sit unnoticed until the cut-over.
 fn watch_and_schedule(
     listen_tls: Option<&serve::ServerTls>,
-    db_password_file: &std::path::Path,
-    ssl_ca: Option<&std::path::Path>,
+    credential: &CredentialSource,
+    config: &PoolConfig,
 ) -> Result<(rotate::Inputs, rotate::Schedule), Box<dyn std::error::Error>> {
     let rotation_config = rotate::Configuration::mounted();
-    let watch_inputs = rotate::watch_set(listen_tls, db_password_file, ssl_ca, &rotation_config);
+    let watch_inputs = rotate::watch_set(listen_tls, credential, config, &rotation_config);
     let schedule = rotate::schedule_of(&rotation_config)?;
     Ok((watch_inputs, schedule))
 }
@@ -385,10 +385,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Secret the operator issued (D58), read through the seam so this module has
     // no idea which deployment target it is on.
     //
-    // THE PATH IS HOISTED INTO A VARIABLE because two things need it: the read
-    // below, and the rotation watch set. `Secret` deliberately holds the VALUE
-    // and not where it came from, so the path has to be named once here rather
-    // than recovered from the secret afterwards.
+    // THE SOURCE IS HOISTED INTO A VARIABLE because two things need it: the read
+    // below, and the rotation watch set, which takes the files the store reports
+    // reading (`CredentialSource::watched_files`, yaadgaar 274). `Secret`
+    // deliberately holds the VALUE and not where it came from, so the source has
+    // to be kept here rather than recovered from the secret afterwards.
     //
     // NO COMPILED-IN DEFAULT any more (ADR-0569). The path used to be
     // `/var/run/secrets/iam-db/password` in this line AND the mount path
@@ -398,13 +399,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // that supplies the directory, so both copies sit in one file where a reader
     // sees them at once.
     let db_password_file: PathBuf = env_required("DB_PASSWORD_FILE")?.into();
-    let secret: Secret = CredentialSource::SecretFile(db_password_file.clone()).resolve()?;
+    let credential = CredentialSource::SecretFile(db_password_file);
+    let secret: Secret = credential.resolve()?;
 
-    let (watch_inputs, schedule) = watch_and_schedule(
-        listen_tls.as_ref(),
-        &db_password_file,
-        config.ssl_ca.as_deref(),
-    )?;
+    let (watch_inputs, schedule) = watch_and_schedule(listen_tls.as_ref(), &credential, &config)?;
 
     // 1. PROBE. The connection it opens, and every reason it opens its own,
     //    are in `probe_engine`.
