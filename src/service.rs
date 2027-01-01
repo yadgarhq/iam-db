@@ -254,9 +254,17 @@ fn request_id_of<T>(req: &Request<T>) -> String {
 
 /// Telemetry scope for a hop that has no `Scope`.
 ///
-/// `user_id` is filled in AFTER a successful resolve where one is known, and left
-/// empty otherwise. It is never populated from anything the caller asserted —
-/// on this path the caller has not proven anything yet.
+/// `user_id` is the act's TARGET, not an attested identity. Nine seams in
+/// `seam.rs` pass the request's own `user_id` here, before the caller gate in
+/// `caller::admitted` runs: `SetPassword`, `CreateCredential`,
+/// `RevokeAllCredentials`, `AddTeamMember`, `RemoveTeamMember`,
+/// `CreateEnrolment`, `ListCredentials`, `SetUserAdmin` and
+/// `SetRateLimitOverride`. `iam` supplies that value and this service does not
+/// verify it. Every other seam, and the outbox, passes an empty string. No seam
+/// passes the authenticated caller's id. So on these nine records `user_id`
+/// names the person acted on, and a dashboard MUST NOT join it to an attested
+/// `Scope.user_id` as if it named who asked. See [`record_actor`], which keeps
+/// the self-asserted actor out of the `Scope`.
 fn tel(request_id: String, user_id: &str) -> yadgar_telemetry::observe::Scope {
     yadgar_telemetry::observe::Scope {
         request_id,
