@@ -2238,6 +2238,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "tonic-types"
+version = "0.14.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5f68be3fbf54710917e84ef13628b1ac0fdf106947d95308633c7c3560f770b6"
+dependencies = [
+ "prost",
+ "prost-types",
+ "tonic",
+]
+
+[[package]]
 name = "tower"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2755,7 +2766,7 @@ dependencies = [
 [[package]]
 name = "yadgar-telemetry"
 version = "0.1.0"
-source = "git+https://github.com/yadgarhq/telemetry.git?tag=v0.3.6#7cf0b844abb04a8ad7fbf4fb36e9b1a6af58ec5e"
+source = "git+https://github.com/yadgarhq/telemetry.git?tag=v0.3.7#ba3eda8e60cc7a7966a18254804ef8fc640b889e"
 dependencies = [
  "metrics",
  "metrics-exporter-prometheus",
@@ -2766,6 +2777,7 @@ dependencies = [
  "thiserror",
  "tonic",
  "tonic-prost-build",
+ "tonic-types",
  "tracing",
 ]
 
