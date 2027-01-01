@@ -97,7 +97,7 @@ fn checked(r: RotateKeyIdentityRequest) -> Result<Checked, Status> {
 
     let mut canonical = r.clone();
     canonical.idempotency = None;
-    canonical.rows.sort_by_key(|a| same_row(&a.user_id));
+    canonical.rows.sort_by(|a, b| a.user_id.cmp(&b.user_id));
     Ok(Checked {
         expected,
         new,
@@ -107,9 +107,9 @@ fn checked(r: RotateKeyIdentityRequest) -> Result<Checked, Status> {
     })
 }
 
-/// The per-row request rules: ids present and distinct as the column judges
-/// them, no empty field, each new value fits its column, new blind indexes
-/// distinct (the column is UNIQUE).
+/// The per-row request rules: ids present and distinct byte for byte, as the
+/// column judges them (migration 24), no empty field, each new value fits its
+/// column, new blind indexes distinct (the column is UNIQUE).
 fn each_row(rows: &[KeyRotationRow]) -> Result<(), Status> {
     let mut ids = HashSet::with_capacity(rows.len());
     let mut blinds = HashSet::with_capacity(rows.len());
@@ -117,7 +117,7 @@ fn each_row(rows: &[KeyRotationRow]) -> Result<(), Status> {
         if row.user_id.is_empty() {
             return Err(invalid(format!("rows[{i}].user_id is empty")));
         }
-        if !ids.insert(same_row(&row.user_id)) {
+        if !ids.insert(row.user_id.as_str()) {
             return Err(invalid(format!("rows[{i}].user_id repeats an earlier row")));
         }
         for (name, value) in [
@@ -181,10 +181,10 @@ fn covered(stored: &[(String, Stored)], rows: &[KeyRotationRow]) -> Result<(), S
             "rows does not name every iam_user row exactly once",
         ));
     }
-    let by_id: std::collections::HashMap<String, &Stored> =
-        stored.iter().map(|(id, s)| (same_row(id), s)).collect();
+    let by_id: std::collections::HashMap<&str, &Stored> =
+        stored.iter().map(|(id, s)| (id.as_str(), s)).collect();
     for row in rows {
-        let Some(s) = by_id.get(&same_row(&row.user_id)) else {
+        let Some(s) = by_id.get(row.user_id.as_str()) else {
             return Err(aborted("an id in rows names no iam_user row"));
         };
         if s.ciphertext != row.expect_external_id_ciphertext
@@ -210,13 +210,13 @@ fn covered(stored: &[(String, Stored)], rows: &[KeyRotationRow]) -> Result<(), S
 /// check reads `stored`, already locked. A row that keeps its OWN index
 /// collides with nothing and is accepted.
 fn unclaimed(stored: &[(String, Stored)], rows: &[KeyRotationRow]) -> Result<(), Status> {
-    let owner: std::collections::HashMap<&[u8], String> = stored
+    let owner: std::collections::HashMap<&[u8], &str> = stored
         .iter()
-        .map(|(id, s)| (s.blind.as_slice(), same_row(id)))
+        .map(|(id, s)| (s.blind.as_slice(), id.as_str()))
         .collect();
     for (i, row) in rows.iter().enumerate() {
         match owner.get(row.external_id_blind_index.as_slice()) {
-            Some(id) if *id != same_row(&row.user_id) => {
+            Some(id) if *id != row.user_id => {
                 return Err(invalid(format!(
                     "rows[{i}].external_id_blind_index equals another row's stored blind index; \
                      the column is UNIQUE, nothing written"

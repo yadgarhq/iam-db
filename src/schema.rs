@@ -17,6 +17,8 @@
 
 use yadgar_store::migrate::{Migration, MigrationError, MigrationSet};
 
+/// Migration 24, ids and claim keys compared byte for byte (ADR-1808).
+mod exact_ids;
 /// Migration 23, the D9 ledger of `RotateKeyIdentity` (ADR-0989).
 mod key_rotation;
 /// Migration 22, the authentication outbox (D94, ADR-1697).
@@ -56,6 +58,7 @@ pub fn migrations() -> Result<MigrationSet, MigrationError> {
         team::seed_team_sync_lock(),
         outbox::auth_outbox(),
         key_rotation::key_rotation(),
+        exact_ids::migration(),
     ])
 }
 

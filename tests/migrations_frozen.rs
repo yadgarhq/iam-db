@@ -15,7 +15,7 @@
 
 use yadgar_iam_db::schema;
 
-const FROZEN: [(u64, &str, &str); 23] = [
+const FROZEN: [(u64, &str, &str); 24] = [
     (
         1,
         "create_user",
@@ -130,6 +130,11 @@ const FROZEN: [(u64, &str, &str); 23] = [
         23,
         "create_key_rotation",
         "92579de109b87ea0ef4065266d24d9a5623e3ef6e4208811e9cf34301e274ee1",
+    ),
+    (
+        24,
+        "exact_ids_and_claim_keys",
+        "051316926e46d1a941fba4fcad0c31b86284ae9ccce73c541532de5a34e2f46b",
     ),
 ];
 
