@@ -323,8 +323,10 @@ database:
   # Cloud SQL, Azure MySQL — leaves it false and points `host` above at it.
   #
   # TURNING IT ON WHILE `yadgarhq/deploy`'s `infra/databases/iam-db.yaml` still
-  # exists puts TWO OWNERS ON ONE OBJECT NAME. Retiring that copy is filed with its
-  # own ordering, and this organisation keeps this toggle false meanwhile.
+  # existed would have put TWO OWNERS ON ONE OBJECT NAME. That copy is gone (its
+  # Application was deleted one merge before `database.create` went true in
+  # `yadgarhq/argocd`'s `applications/yadgar.yaml`, argocd be1f7eb), and this
+  # organisation sets this toggle true.
   #
   # THE IDENTITY FIELDS ARE THE KEYS ABOVE, not a second set of their own: the
   # instance's name is `host`, the database it bootstraps is `name`, its user is

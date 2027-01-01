@@ -4,7 +4,7 @@ THIS CHART'S FIRST CONTENT ASSERTIONS. Until this file it was covered by `helm l
 --strict` alone, which reads syntax and asserts nothing about what renders.
 
 WHAT MOVED AND WHY IT MOVED HERE. `yadgarhq/deploy`'s `infra/databases/iam-db.yaml`
-is a hand-written MariaDB CR under an Argo Application, so an adopter who installs
+was a hand-written MariaDB CR under an Argo Application (a retired repository), so an adopter who installs
 this chart gets the pod and no engine for it to talk to. ADR-0752 put the shared
 platform layer in `yadgarhq/platform` and kept this object OUT of it, in one
 sentence: "an object that exactly one module consumes does NOT go here. The three
