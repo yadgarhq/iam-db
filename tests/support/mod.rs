@@ -354,6 +354,45 @@ impl Booted {
         });
     }
 
+    /// Like [`Self::wait_until_listening`], for a caller that picked `LISTEN`
+    /// itself and can lose the port to another process between picking it and
+    /// the binary binding it. Returns `true` at the "iam-db listening" line, and
+    /// `false` when the binary exited because `LISTEN=<addr>` was already in use,
+    /// so the caller can pick another port. Every other outcome fails as
+    /// `wait_until_listening` does.
+    pub fn wait_until_listening_or_addr_in_use(&mut self) -> bool {
+        let until = Instant::now() + BOOT_DEADLINE;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            match self.lines.recv_timeout(left) {
+                Ok(Line::Out(l) | Line::Err(l)) => {
+                    self.seen.push(l.clone());
+                    if l.contains("\"iam-db listening\"") {
+                        return true;
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => self.fail(&format!(
+                    "waited {BOOT_DEADLINE:?} for the \"iam-db listening\" line; it never came"
+                )),
+                Err(RecvTimeoutError::Disconnected) => {
+                    let status = self.reap(Duration::from_secs(5));
+                    self.drain_lines();
+                    let lost_the_port = self
+                        .seen
+                        .iter()
+                        .any(|l| l.contains("LISTEN=") && l.contains("Address already in use"));
+                    if lost_the_port {
+                        return false;
+                    }
+                    self.fail(&format!(
+                        "the binary's output ended before the \"iam-db listening\" line ({})",
+                        describe(status)
+                    ))
+                }
+            }
+        }
+    }
+
     /// Send SIGTERM, the way kubelet ends a pod.
     pub fn terminate(&mut self) {
         let status = Command::new("kill")

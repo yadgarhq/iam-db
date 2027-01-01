@@ -53,6 +53,10 @@ use std::net::TcpListener;
 use support::{describe, Booted, BOOT_DEADLINE, MARGIN, POLL, SPLAY_MAX};
 use yadgar_lifecycle::DRAIN_BUDGET;
 
+/// How many probed ports one round tries before it gives up. A port taken in
+/// the gap between probe and bind is rare; five in a row is not a race.
+const BIND_ATTEMPTS: usize = 5;
+
 /// Case (i): kubelet's SIGTERM ends the process with 0.
 ///
 /// The deadline is the drain's whole budget plus a margin, not less: an
@@ -191,15 +195,33 @@ fn a_bind_failure_exits_non_zero_on_its_own_naming_the_listen_address() {
 #[test]
 fn the_listening_line_is_never_logged_before_the_port_accepts_a_connection() {
     for round in 0..25 {
-        let listen = {
-            let probe = TcpListener::bind("127.0.0.1:0").expect("a free port");
-            probe
-                .local_addr()
-                .expect("a bound port has an address")
-                .to_string()
-        };
-        let mut iam_db = Booted::start_with(&[("LISTEN", listen.clone())]);
-        iam_db.wait_until_listening();
+        // THE PORT IS PICKED BY PROBING, and a probe is dropped before the binary
+        // binds: another process (a parallel test, the binary's own metrics bind
+        // on `:0`) can take it in between (yaadgaar #1541). The binary logs the
+        // configured address, so the bound port cannot be read back from the
+        // line. A boot that loses the port exits at once with `Address already in
+        // use`, never logging the line; that boot is retried on a new port. Only
+        // a boot that logged the line reaches the connect below, which keeps
+        // its no-retry assertion.
+        let (listen, mut iam_db) = (0..BIND_ATTEMPTS)
+            .find_map(|_| {
+                let listen = {
+                    let probe = TcpListener::bind("127.0.0.1:0").expect("a free port");
+                    probe
+                        .local_addr()
+                        .expect("a bound port has an address")
+                        .to_string()
+                };
+                let mut booted = Booted::start_with(&[("LISTEN", listen.clone())]);
+                booted
+                    .wait_until_listening_or_addr_in_use()
+                    .then_some((listen, booted))
+            })
+            .unwrap_or_else(|| {
+                panic!(
+                    "round {round}: {BIND_ATTEMPTS} probed ports were each taken before the bind"
+                )
+            });
         // CLOSED BEFORE SIGTERM: an open connection holds the drain for its
         // whole budget, and 25 rounds of that is minutes.
         let connected = std::net::TcpStream::connect(&listen).map(drop);
