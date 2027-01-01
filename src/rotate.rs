@@ -121,6 +121,8 @@ use crate::service::SERVICE;
 /// rest of boot inside a window where a kubelet swap quietly becomes the
 /// baseline, and the real rotation would never be noticed.
 // ADR-0523-LIBRARY-WATCHED: yadgar_lifecycle::serve_tls::ServerTls
+// ADR-0523-LIBRARY-WATCHED: yadgar_store::credentials::CredentialSource
+// ADR-0523-LIBRARY-WATCHED: yadgar_store::pool::PoolConfig
 pub fn watch_set(
     listener: Option<&ServerTls>,
     credential: &CredentialSource,
