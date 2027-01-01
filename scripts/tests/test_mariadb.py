@@ -28,9 +28,10 @@ equality below reads ONE RENDERED OBJECT AGAINST ANOTHER: the MariaDB CR's own
 fields against the values the Deployment's OWN container actually carries. Neither
 side is read from `values.yaml`, so no edit to `values.yaml` can make both sides
 agree while the install is broken — which is precisely the failure
-`deploy/infra/databases/iam-db.yaml`'s "THE NAMES ARE A CONTRACT WITH THE CONSUMER"
-comment describes, where a wrong key mounts a Secret whose file the service cannot
-find and the symptom is a connection error rather than a missing file.
+the "THE NAMES ARE A CONTRACT WITH THE CONSUMER" comment in the retired
+`yadgarhq/deploy`'s `infra/databases/iam-db.yaml` described, where a wrong key
+mounts a Secret whose file the service cannot find and the symptom is a
+connection error rather than a missing file.
 
 EVERY GATE HERE ASSERTS THE COUNT OF WHAT IT EXAMINED. A gate that compares an empty
 set of fields finds no disagreement among zero of them and reports a pass; the
@@ -175,7 +176,7 @@ def mounted_password_secret(deployment: dict) -> tuple[str, str]:
     its BASENAME is the key inside that Secret. So the pair returned here is what the
     process will actually open, and comparing the CR against it is comparing the
     engine's credential with the file the service opens — which is the failure
-    `deploy/infra/databases/iam-db.yaml` records having met.
+    the retired `yadgarhq/deploy`'s `infra/databases/iam-db.yaml` recorded having met.
     """
     (container,) = deployment["spec"]["template"]["spec"]["containers"]
     path = Path(container_environment(deployment)[DB_PASSWORD_FILE])

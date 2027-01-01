@@ -1489,8 +1489,9 @@ async fn the_servers_default_isolation_is_repeatable_read() {
     // THE ASSUMPTION THE PROBE BELOW RESTS ON, PINNED RATHER THAN ASSUMED.
     // `mint_enrolment` runs autocommit on the pool and pins no isolation level,
     // so `demand::INSERT`'s locking read takes a next-key lock only because the
-    // server's default is REPEATABLE READ. `deploy/infra/databases/iam-db.yaml`
-    // runs `mariadb:11.8.8` with no configuration of its own and nothing in this
+    // server's default is REPEATABLE READ. The chart's `database.instance.image`
+    // (`chart/values.yaml`) pins `mariadb:11.8.8` with no configuration of
+    // its own and nothing in this
     // crate issues `SET SESSION`, so the engine default is what the deployment
     // gets. If a future server default changes, this reds and names the reason
     // rather than leaving the next test failing mysteriously.
@@ -1596,7 +1597,7 @@ async fn the_demand_statement_blocks_a_concurrent_password_insert() {
     // handler's arm is the first one: `mint_enrolment` runs autocommit on the
     // pool and pins nothing, so it inherits the server's default —
     // `the_servers_default_isolation_is_repeatable_read` above is what pins that
-    // assumption, and `deploy/infra/databases/iam-db.yaml` runs `mariadb:11.8.8`
+    // assumption, and the chart's `database.instance.image` pins `mariadb:11.8.8`
     // with no configuration of its own.
     //
     // MEASURED 2026-09-11 on MariaDB 11.8.9, the digest CI's `services:` block
