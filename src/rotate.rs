@@ -131,12 +131,14 @@ pub fn watch_set(
     // reads the password and the engine's CA inside the library, so it reports
     // them (`watched_files`) and they are folded in with `Inputs::also`, the
     // same call a `&Path` material reaches through `Inputs::take`. Order is
-    // unchanged: listener, password, CA, configuration document.
+    // unchanged: listener, password, CA, configuration document. A closure
+    // calling `.also(`, not the path `Inputs::also`: a `.also(` call is the
+    // evidence the ADR-0523 gate reads for a paths library.
     let inputs = Inputs::of(SERVICE, &[&listener]);
     credential
         .watched_files()
         .into_iter()
         .chain(pool.watched_files())
-        .fold(inputs, Inputs::also)
+        .fold(inputs, |inputs, path| inputs.also(path))
         .take(config)
 }
