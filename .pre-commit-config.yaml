@@ -40,7 +40,7 @@ repos:
     # alone: it adds the `ADR-0523-LIBRARY-WATCHED` declaration this tree now
     # needs, because adopting `yadgar-lifecycle`'s `ServerTls` moved the last
     # boot read in `src/` into the library. No new hook id, so none to adopt.
-    rev: v1.102.1
+    rev: v1.109.0
     hooks:
       - id: gitleaks
       - id: prettier
@@ -142,6 +142,7 @@ repos:
       # check — so a half that examined nothing is red rather than green.
       - id: chart-baseline
       - id: chart-network-policy
+      - id: chart-required-defaults
 
   # LOCAL, because it is this repository's own content assertion rather than a rule
   # the estate shares. Until this hook the chart was covered by `helm lint --strict`
